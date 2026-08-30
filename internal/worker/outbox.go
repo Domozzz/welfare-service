@@ -52,7 +52,7 @@ func processBatch(ctx context.Context, pool *pgxpool.Pool, mail mailer.Mailer) e
 	defer tx.Rollback(ctx)
 
 	rows, err := tx.Query(ctx,
-		`select o.id, o.application_id, o.attempts, u.email, a.application_no, a.form->>'firstName'
+		`select o.id, o.application_id, o.attempts, u.email, a.application_no, coalesce(a.form->>'firstName', '')
 		 from app_private.notification_outbox o
 		 join app_private.applications a on a.id = o.application_id
 		 join app_private.users u on u.id = a.user_id
