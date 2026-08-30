@@ -3,11 +3,14 @@ package main
 import (
 	"context"
 	"log"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
 	"github.com/domozzz/welfare/internal/config"
 	"github.com/domozzz/welfare/internal/dbtx"
+	"github.com/domozzz/welfare/internal/mailer"
+	"github.com/domozzz/welfare/internal/worker"
 )
 
 func main() {
@@ -22,6 +25,14 @@ func main() {
 		log.Fatalf("db: %v", err)
 	}
 	defer pool.Close()
+
+	mail, err := mailer.NewSES(cfg.SESRegion, "no-reply@example.com")
+	if err != nil {
+		log.Fatalf("mailer: %v", err)
+	}
+	workerCtx, cancelWorker := context.WithCancel(context.Background())
+	defer cancelWorker()
+	go worker.Run(workerCtx, pool, mail, 5*time.Second)
 
 	r := gin.Default()
 	r.GET("/healthz", func(c *gin.Context) {
