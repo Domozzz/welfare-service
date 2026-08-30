@@ -10,9 +10,12 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgconn"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/domozzz/welfare/internal/application"
 	"github.com/domozzz/welfare/internal/citizenid"
+	"github.com/domozzz/welfare/internal/models"
 )
 
 var registrationCutoff = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -39,10 +42,8 @@ func (d Deps) handleCheckCitizenIDStatus(c *gin.Context) {
 	// that status (e.g. APPROVED/REJECTED) is another person's private welfare
 	// data and must not be discoverable by anyone who merely knows their ID
 	// number.
-	var discard string
-	err := d.Pool.QueryRow(c.Request.Context(),
-		`select status from app_private.applications where citizen_id_hash = $1`, hash,
-	).Scan(&discard)
+	var app models.Application
+	err := d.DB.WithContext(c.Request.Context()).Where("citizen_id_hash = ?", hash).First(&app).Error
 	c.JSON(200, gin.H{"exists": err == nil})
 }
 
@@ -80,22 +81,26 @@ func (d Deps) handleCreateApplication(c *gin.Context) {
 	formToStore.CitizenID = ""
 	formJSON, _ := json.Marshal(formToStore)
 
-	tag, err := d.Pool.Exec(c.Request.Context(),
-		`insert into app_private.applications
-		 (user_id, citizen_id_hash, citizen_id_last4, form, status)
-		 values ($1, $2, $3, $4, 'DRAFT')
-		 on conflict (user_id) do nothing`,
-		userID, hash, last4, formJSON,
-	)
-	if err != nil {
-		if isUniqueViolation(err) {
+	app := models.Application{
+		UserID:         userID,
+		CitizenIDHash:  &hash,
+		CitizenIDLast4: &last4,
+		Form:           formJSON,
+		Status:         "DRAFT",
+		Version:        1,
+	}
+	result := d.DB.WithContext(c.Request.Context()).
+		Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "user_id"}}, DoNothing: true}).
+		Create(&app)
+	if result.Error != nil {
+		if isUniqueViolation(result.Error) {
 			c.JSON(409, gin.H{"error": "DUPLICATE_APPLICATION"})
 			return
 		}
 		c.JSON(500, gin.H{"error": "INTERNAL_ERROR"})
 		return
 	}
-	if tag.RowsAffected() == 0 {
+	if result.RowsAffected == 0 {
 		c.JSON(409, gin.H{"error": "DUPLICATE_APPLICATION"})
 		return
 	}
@@ -132,21 +137,22 @@ func (d Deps) handleUpdateApplication(c *gin.Context) {
 	formToStore.CitizenID = ""
 	formJSON, _ := json.Marshal(formToStore)
 
-	tag, err := d.Pool.Exec(c.Request.Context(),
-		`update app_private.applications
-		 set citizen_id_hash = $2, citizen_id_last4 = $3, form = $4, updated_at = now()
-		 where user_id = $1 and status = 'DRAFT'`,
-		userID, hash, last4, formJSON,
-	)
-	if err != nil {
-		if isUniqueViolation(err) {
+	result := d.DB.WithContext(c.Request.Context()).Model(&models.Application{}).
+		Where("user_id = ? AND status = ?", userID, "DRAFT").
+		Updates(map[string]any{
+			"citizen_id_hash":  hash,
+			"citizen_id_last4": last4,
+			"form":             formJSON,
+		})
+	if result.Error != nil {
+		if isUniqueViolation(result.Error) {
 			c.JSON(409, gin.H{"error": "DUPLICATE_APPLICATION"})
 			return
 		}
 		c.JSON(500, gin.H{"error": "INTERNAL_ERROR"})
 		return
 	}
-	if tag.RowsAffected() == 0 {
+	if result.RowsAffected == 0 {
 		c.JSON(409, gin.H{"error": "INVALID_STATE_TRANSITION"})
 		return
 	}
@@ -163,32 +169,24 @@ func (d Deps) handleUpdateApplication(c *gin.Context) {
 // @Router /applications/me [get]
 func (d Deps) handleGetMyApplication(c *gin.Context) {
 	userID := c.GetString("userID")
-	var (
-		status          string
-		applicationNo   *string
-		formJSON        []byte
-		version         int
-		screeningResult *string
-		citizenIDLast4  string
-	)
-	err := d.Pool.QueryRow(c.Request.Context(),
-		`select status, application_no, form, version, screening_result, citizen_id_last4
-		 from app_private.applications where user_id = $1`,
-		userID,
-	).Scan(&status, &applicationNo, &formJSON, &version, &screeningResult, &citizenIDLast4)
-	if err != nil {
+
+	var app models.Application
+	if err := d.DB.WithContext(c.Request.Context()).Where("user_id = ?", userID).First(&app).Error; err != nil {
 		c.JSON(404, gin.H{"error": "NOT_FOUND"})
 		return
 	}
+
 	var form application.ApplicationForm
-	_ = json.Unmarshal(formJSON, &form)
+	_ = json.Unmarshal(app.Form, &form)
 	// The stored form has no citizen ID; surface only the last 4 digits.
-	form.CitizenID = citizenIDLast4
+	if app.CitizenIDLast4 != nil {
+		form.CitizenID = *app.CitizenIDLast4
+	}
 	c.JSON(200, gin.H{
-		"status":          status,
-		"applicationNo":   applicationNo,
-		"version":         version,
-		"screeningResult": screeningResult,
+		"status":          app.Status,
+		"applicationNo":   app.ApplicationNo,
+		"version":         app.Version,
+		"screeningResult": app.ScreeningResult,
 		"form":            form,
 	})
 }
@@ -204,22 +202,20 @@ func (d Deps) handleGetMyApplication(c *gin.Context) {
 // @Router /applications/me/submit [post]
 func (d Deps) handleSubmitApplication(c *gin.Context) {
 	userID := c.GetString("userID")
-	var formJSON []byte
-	var status string
-	err := d.Pool.QueryRow(c.Request.Context(),
-		`select form, status from app_private.applications where user_id = $1`, userID,
-	).Scan(&formJSON, &status)
-	if err != nil {
+	ctx := c.Request.Context()
+
+	var app models.Application
+	if err := d.DB.WithContext(ctx).Where("user_id = ?", userID).First(&app).Error; err != nil {
 		c.JSON(404, gin.H{"error": "NOT_FOUND"})
 		return
 	}
-	if status != "DRAFT" {
+	if app.Status != "DRAFT" {
 		c.JSON(409, gin.H{"error": "INVALID_STATE_TRANSITION"})
 		return
 	}
 
 	var form application.ApplicationForm
-	_ = json.Unmarshal(formJSON, &form)
+	_ = json.Unmarshal(app.Form, &form)
 	// The full citizen ID is deliberately not persisted (hash + last4 only),
 	// so it cannot be re-validated here; it was validated on create/update.
 	errs := slices.DeleteFunc(application.Validate(form), func(e application.FieldError) bool {
@@ -230,13 +226,11 @@ func (d Deps) handleSubmitApplication(c *gin.Context) {
 		return
 	}
 
-	var docCount int
-	_ = d.Pool.QueryRow(c.Request.Context(),
-		`select count(distinct document_type) from app_private.documents d
-		 join app_private.applications a on a.id = d.application_id
-		 where a.user_id = $1 and d.document_type in ('ID_CARD_COPY','INCOME_EVIDENCE')`,
-		userID,
-	).Scan(&docCount)
+	var docCount int64
+	d.DB.WithContext(ctx).Model(&models.Document{}).
+		Distinct("document_type").
+		Where("application_id = ? AND document_type IN ?", app.ID, []string{"ID_CARD_COPY", "INCOME_EVIDENCE"}).
+		Count(&docCount)
 	if docCount < 2 {
 		c.JSON(422, gin.H{"error": "MISSING_REQUIRED_DOCUMENTS"})
 		return
@@ -246,15 +240,18 @@ func (d Deps) handleSubmitApplication(c *gin.Context) {
 	failedJSON, _ := json.Marshal(failedRules)
 	applicationNo := generateApplicationNo()
 
-	tag, err := d.Pool.Exec(c.Request.Context(),
-		`update app_private.applications
-		 set status = 'PENDING_REVIEW', screening_result = $2, failed_rules = $3,
-		     rule_set_version = $4, application_no = $5, submitted_at = now(),
-		     version = version + 1, updated_at = now()
-		 where user_id = $1 and status = 'DRAFT'`,
-		userID, result, failedJSON, application.RuleSetVersion, applicationNo,
-	)
-	if err != nil || tag.RowsAffected() == 0 {
+	execResult := d.DB.WithContext(ctx).Model(&models.Application{}).
+		Where("user_id = ? AND status = ?", userID, "DRAFT").
+		Updates(map[string]any{
+			"status":           "PENDING_REVIEW",
+			"screening_result": result,
+			"failed_rules":     failedJSON,
+			"rule_set_version": application.RuleSetVersion,
+			"application_no":   applicationNo,
+			"submitted_at":     time.Now(),
+			"version":          gorm.Expr("version + 1"),
+		})
+	if execResult.Error != nil || execResult.RowsAffected == 0 {
 		c.JSON(409, gin.H{"error": "INVALID_STATE_TRANSITION"})
 		return
 	}
@@ -271,6 +268,10 @@ func generateApplicationNo() string {
 	return fmt.Sprintf("WF%d%02X%02X%02X%02X", time.Now().Year(), buf[0], buf[1], buf[2], buf[3])
 }
 
+// containsPGCode still checks for the underlying *pgconn.PgError: GORM's
+// postgres driver runs on pgx under the hood and passes its errors through
+// unchanged (TranslateError is left off in dbtx.NewDB), so errors.As keeps
+// working exactly like it did against pgxpool.
 func containsPGCode(err error, code string) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.Code == code

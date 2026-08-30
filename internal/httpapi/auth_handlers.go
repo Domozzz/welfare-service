@@ -6,9 +6,11 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm/clause"
 
 	"github.com/domozzz/welfare/internal/authotp"
 	"github.com/domozzz/welfare/internal/mailer"
+	"github.com/domozzz/welfare/internal/models"
 	"github.com/domozzz/welfare/internal/session"
 )
 
@@ -119,32 +121,32 @@ func (d Deps) handleOTPVerify(c *gin.Context) {
 		}
 	}
 
-	var userID, role string
-	var err error
+	user := models.User{Email: email, EmailNormalized: email}
+	var onConflict clause.OnConflict
 	if bypass {
 		// Also promotes to ADMIN on the spot: the whole point of this
 		// account is to bootstrap admin access without a separate manual
 		// DB step, so it must not depend on one.
-		err = d.Pool.QueryRow(c.Request.Context(),
-			`insert into app_private.users (email, email_normalized, role)
-			 values ($1, $1, 'ADMIN')
-			 on conflict (email_normalized) do update set role = 'ADMIN'
-			 returning id, role`,
-			email,
-		).Scan(&userID, &role)
+		user.Role = "ADMIN"
+		onConflict = clause.OnConflict{
+			Columns:   []clause.Column{{Name: "email_normalized"}},
+			DoUpdates: clause.AssignmentColumns([]string{"role"}),
+		}
 	} else {
-		err = d.Pool.QueryRow(c.Request.Context(),
-			`insert into app_private.users (email, email_normalized)
-			 values ($1, $1)
-			 on conflict (email_normalized) do update set email_normalized = excluded.email_normalized
-			 returning id, role`,
-			email,
-		).Scan(&userID, &role)
+		user.Role = "USER"
+		// A plain "already exists, nothing to change" upsert still needs a
+		// DO UPDATE (not DO NOTHING) so Postgres returns the existing row's
+		// id/role via RETURNING instead of silently affecting zero rows.
+		onConflict = clause.OnConflict{
+			Columns:   []clause.Column{{Name: "email_normalized"}},
+			DoUpdates: clause.AssignmentColumns([]string{"email_normalized"}),
+		}
 	}
-	if err != nil {
+	if err := d.DB.WithContext(c.Request.Context()).Clauses(onConflict).Create(&user).Error; err != nil {
 		c.JSON(500, gin.H{"error": "INTERNAL_ERROR"})
 		return
 	}
+	userID, role := user.ID, user.Role
 
 	ttl := 8 * time.Hour
 	if role == "ADMIN" {
@@ -191,22 +193,20 @@ func (d Deps) handleMe(c *gin.Context) {
 		return
 	}
 
-	var status string
-	err := d.Pool.QueryRow(c.Request.Context(),
-		`select status from app_private.applications where user_id = $1`, userID,
-	).Scan(&status)
+	var app models.Application
+	err := d.DB.WithContext(c.Request.Context()).Where("user_id = ?", userID).First(&app).Error
 
 	nextAction := "REGISTER"
 	switch {
 	case err != nil:
 		nextAction = "REGISTER"
-	case status == "DRAFT":
+	case app.Status == "DRAFT":
 		nextAction = "CONTINUE_REGISTRATION"
-	case status == "PENDING_REVIEW":
+	case app.Status == "PENDING_REVIEW":
 		nextAction = "WAIT_FOR_REVIEW"
-	case status == "APPROVED":
+	case app.Status == "APPROVED":
 		nextAction = "SHOW_APPROVED"
-	case status == "REJECTED":
+	case app.Status == "REJECTED":
 		nextAction = "SHOW_REJECTED"
 	}
 	c.JSON(200, gin.H{"role": role, "nextAction": nextAction})

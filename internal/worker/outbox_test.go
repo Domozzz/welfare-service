@@ -7,62 +7,65 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
+	"gorm.io/gorm"
 
+	"github.com/domozzz/welfare/internal/dbtx"
 	"github.com/domozzz/welfare/internal/mailer"
 )
 
-func setupOutboxRow(t *testing.T, pool *pgxpool.Pool) (userID, appID string) {
+func setupOutboxRow(t *testing.T, db *gorm.DB) (userID, appID string) {
 	t.Helper()
 	ctx := context.Background()
-	err := pool.QueryRow(ctx,
-		`insert into app_private.users (email, email_normalized) values ($1,$1) returning id`,
-		"outbox-test@example.com",
-	).Scan(&userID)
+	email := "outbox-test@example.com"
+	err := db.WithContext(ctx).Raw(
+		`insert into app_private.users (email, email_normalized) values (?,?) returning id`,
+		email, email,
+	).Row().Scan(&userID)
 	if err != nil {
 		t.Fatalf("insert user: %v", err)
 	}
-	err = pool.QueryRow(ctx,
-		`insert into app_private.applications (user_id, status) values ($1,'APPROVED') returning id`,
+	err = db.WithContext(ctx).Raw(
+		`insert into app_private.applications (user_id, status) values (?,'APPROVED') returning id`,
 		userID,
-	).Scan(&appID)
+	).Row().Scan(&appID)
 	if err != nil {
 		t.Fatalf("insert application: %v", err)
 	}
-	_, err = pool.Exec(ctx,
+	err = db.WithContext(ctx).Exec(
 		`insert into app_private.notification_outbox (application_id, event_type, payload)
-		 values ($1, 'APPLICATION_APPROVED_EMAIL', '{}'::jsonb)`,
+		 values (?, 'APPLICATION_APPROVED_EMAIL', '{}'::jsonb)`,
 		appID,
-	)
+	).Error
 	if err != nil {
 		t.Fatalf("insert outbox: %v", err)
 	}
 	return userID, appID
 }
 
-func setupRejectedOutboxRow(t *testing.T, pool *pgxpool.Pool, note string) (appID string) {
+func setupRejectedOutboxRow(t *testing.T, db *gorm.DB, note string) (appID string) {
 	t.Helper()
 	ctx := context.Background()
 	var userID string
-	err := pool.QueryRow(ctx,
-		`insert into app_private.users (email, email_normalized) values ($1,$1) returning id`,
-		"outbox-reject-test@example.com",
-	).Scan(&userID)
+	email := "outbox-reject-test@example.com"
+	err := db.WithContext(ctx).Raw(
+		`insert into app_private.users (email, email_normalized) values (?,?) returning id`,
+		email, email,
+	).Row().Scan(&userID)
 	if err != nil {
 		t.Fatalf("insert user: %v", err)
 	}
-	err = pool.QueryRow(ctx,
-		`insert into app_private.applications (user_id, status) values ($1,'REJECTED') returning id`,
+	err = db.WithContext(ctx).Raw(
+		`insert into app_private.applications (user_id, status) values (?,'REJECTED') returning id`,
 		userID,
-	).Scan(&appID)
+	).Row().Scan(&appID)
 	if err != nil {
 		t.Fatalf("insert application: %v", err)
 	}
-	_, err = pool.Exec(ctx,
+	err = db.WithContext(ctx).Exec(
 		`insert into app_private.notification_outbox (application_id, event_type, payload)
-		 values ($1, 'APPLICATION_REJECTED_EMAIL', jsonb_build_object('note', $2::text))`,
+		 values (?, 'APPLICATION_REJECTED_EMAIL', jsonb_build_object('note', ?::text))`,
 		appID, note,
-	)
+	).Error
 	if err != nil {
 		t.Fatalf("insert outbox: %v", err)
 	}
@@ -77,16 +80,15 @@ func TestProcessBatch_SendsRejectedEmailWithNote(t *testing.T) {
 		t.Skip("TEST_DATABASE_URL not set")
 	}
 	ctx := context.Background()
-	pool, err := pgxpool.New(ctx, url)
+	db, err := dbtx.NewDB(ctx, url)
 	if err != nil {
-		t.Fatalf("pool: %v", err)
+		t.Fatalf("db: %v", err)
 	}
-	defer pool.Close()
 
-	appID := setupRejectedOutboxRow(t, pool, "เอกสารไม่ครบ")
+	appID := setupRejectedOutboxRow(t, db, "เอกสารไม่ครบ")
 	fakeMail := &mailer.Fake{}
 
-	if err := processBatch(ctx, pool, fakeMail); err != nil {
+	if err := processBatch(ctx, db, fakeMail); err != nil {
 		t.Fatalf("processBatch: %v", err)
 	}
 	if len(fakeMail.Sent) != 1 {
@@ -101,7 +103,7 @@ func TestProcessBatch_SendsRejectedEmailWithNote(t *testing.T) {
 	}
 
 	var status string
-	_ = pool.QueryRow(ctx, `select status from app_private.notification_outbox where application_id = $1`, appID).Scan(&status)
+	_ = db.WithContext(ctx).Raw(`select status from app_private.notification_outbox where application_id = ?`, appID).Row().Scan(&status)
 	if status != "SENT" {
 		t.Fatalf("status = %q, want SENT", status)
 	}
@@ -113,16 +115,15 @@ func TestProcessBatch_SendsAndMarksSent(t *testing.T) {
 		t.Skip("TEST_DATABASE_URL not set")
 	}
 	ctx := context.Background()
-	pool, err := pgxpool.New(ctx, url)
+	db, err := dbtx.NewDB(ctx, url)
 	if err != nil {
-		t.Fatalf("pool: %v", err)
+		t.Fatalf("db: %v", err)
 	}
-	defer pool.Close()
 
-	_, appID := setupOutboxRow(t, pool)
+	_, appID := setupOutboxRow(t, db)
 	fakeMail := &mailer.Fake{}
 
-	if err := processBatch(ctx, pool, fakeMail); err != nil {
+	if err := processBatch(ctx, db, fakeMail); err != nil {
 		t.Fatalf("processBatch: %v", err)
 	}
 	if len(fakeMail.Sent) != 1 {
@@ -130,7 +131,7 @@ func TestProcessBatch_SendsAndMarksSent(t *testing.T) {
 	}
 
 	var status string
-	_ = pool.QueryRow(ctx, `select status from app_private.notification_outbox where application_id = $1`, appID).Scan(&status)
+	_ = db.WithContext(ctx).Raw(`select status from app_private.notification_outbox where application_id = ?`, appID).Row().Scan(&status)
 	if status != "SENT" {
 		t.Fatalf("status = %q, want SENT", status)
 	}
@@ -142,26 +143,25 @@ func TestProcessBatch_RetriesOnSendFailure(t *testing.T) {
 		t.Skip("TEST_DATABASE_URL not set")
 	}
 	ctx := context.Background()
-	pool, err := pgxpool.New(ctx, url)
+	db, err := dbtx.NewDB(ctx, url)
 	if err != nil {
-		t.Fatalf("pool: %v", err)
+		t.Fatalf("db: %v", err)
 	}
-	defer pool.Close()
 
-	_, appID := setupOutboxRow(t, pool)
+	_, appID := setupOutboxRow(t, db)
 	fakeMail := &mailer.Fake{FailNext: true}
 
-	if err := processBatch(ctx, pool, fakeMail); err != nil {
+	if err := processBatch(ctx, db, fakeMail); err != nil {
 		t.Fatalf("processBatch: %v", err)
 	}
 
 	var status string
 	var attempts int
 	var nextAttempt time.Time
-	_ = pool.QueryRow(ctx,
-		`select status, attempts, next_attempt_at from app_private.notification_outbox where application_id = $1`,
+	_ = db.WithContext(ctx).Raw(
+		`select status, attempts, next_attempt_at from app_private.notification_outbox where application_id = ?`,
 		appID,
-	).Scan(&status, &attempts, &nextAttempt)
+	).Row().Scan(&status, &attempts, &nextAttempt)
 	if status != "PENDING" || attempts != 1 {
 		t.Fatalf("status=%q attempts=%d, want PENDING/1", status, attempts)
 	}

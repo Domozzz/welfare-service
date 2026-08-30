@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/domozzz/welfare/internal/dbtx"
 )
 
 func TestHashToken_Deterministic(t *testing.T) {
@@ -26,22 +26,22 @@ func TestStore_CreateLookupRevoke(t *testing.T) {
 		t.Skip("TEST_DATABASE_URL not set")
 	}
 	ctx := context.Background()
-	pool, err := pgxpool.New(ctx, url)
+	db, err := dbtx.NewDB(ctx, url)
 	if err != nil {
-		t.Fatalf("pool: %v", err)
+		t.Fatalf("db: %v", err)
 	}
-	defer pool.Close()
 
 	var userID string
-	err = pool.QueryRow(ctx,
-		`insert into app_private.users (email, email_normalized, role) values ($1,$1,'USER') returning id`,
-		"session-test@example.com",
-	).Scan(&userID)
+	email := "session-test@example.com"
+	err = db.WithContext(ctx).Raw(
+		`insert into app_private.users (email, email_normalized, role) values (?,?,'USER') returning id`,
+		email, email,
+	).Row().Scan(&userID)
 	if err != nil {
 		t.Fatalf("insert user: %v", err)
 	}
 
-	store := &Store{Pool: pool}
+	store := &Store{DB: db}
 	token, err := store.Create(ctx, userID, "USER", time.Hour)
 	if err != nil {
 		t.Fatalf("Create: %v", err)

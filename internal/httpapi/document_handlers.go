@@ -9,6 +9,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+
+	"github.com/domozzz/welfare/internal/models"
 )
 
 const maxDocBytes = 10 << 20 // 10 MiB
@@ -35,16 +37,14 @@ var singlePerType = map[string]bool{"ID_CARD_COPY": true, "INCOME_EVIDENCE": tru
 // @Router /applications/me/documents [post]
 func (d Deps) handleUploadDocument(c *gin.Context) {
 	userID := c.GetString("userID")
+	ctx := c.Request.Context()
 
-	var appID, status string
-	err := d.Pool.QueryRow(c.Request.Context(),
-		`select id, status from app_private.applications where user_id = $1`, userID,
-	).Scan(&appID, &status)
-	if err != nil {
+	var app models.Application
+	if err := d.DB.WithContext(ctx).Where("user_id = ?", userID).First(&app).Error; err != nil {
 		c.JSON(404, gin.H{"error": "NOT_FOUND"})
 		return
 	}
-	if status != "DRAFT" {
+	if app.Status != "DRAFT" {
 		c.JSON(409, gin.H{"error": "INVALID_STATE_TRANSITION"})
 		return
 	}
@@ -55,10 +55,8 @@ func (d Deps) handleUploadDocument(c *gin.Context) {
 		return
 	}
 
-	var existingCount int
-	_ = d.Pool.QueryRow(c.Request.Context(),
-		`select count(*) from app_private.documents where application_id = $1`, appID,
-	).Scan(&existingCount)
+	var existingCount int64
+	d.DB.WithContext(ctx).Model(&models.Document{}).Where("application_id = ?", app.ID).Count(&existingCount)
 	if existingCount >= 5 {
 		c.JSON(422, gin.H{"error": "TOO_MANY_DOCUMENTS"})
 		return
@@ -94,23 +92,24 @@ func (d Deps) handleUploadDocument(c *gin.Context) {
 		return
 	}
 	fileHash := hex.EncodeToString(hasher.Sum(nil))
-	objectKey := fmt.Sprintf("welfare/applications/%s/%s.%s", appID, uuid.NewString(), ext)
+	objectKey := fmt.Sprintf("welfare/applications/%s/%s.%s", app.ID, uuid.NewString(), ext)
 
-	if err := d.Store.Put(c.Request.Context(), objectKey, bytes.NewReader(buf), int64(len(buf)), contentType); err != nil {
+	if err := d.Store.Put(ctx, objectKey, bytes.NewReader(buf), int64(len(buf)), contentType); err != nil {
 		c.JSON(500, gin.H{"error": "INTERNAL_ERROR"})
 		return
 	}
 
-	var documentID string
-	err = d.Pool.QueryRow(c.Request.Context(),
-		`insert into app_private.documents
-		 (application_id, document_type, object_key, file_hash, size_bytes, mime_type)
-		 values ($1, $2, $3, $4, $5, $6)
-		 returning id`,
-		appID, docType, objectKey, fileHash, len(buf), contentType,
-	).Scan(&documentID)
-	if err != nil {
-		_ = d.Store.Delete(c.Request.Context(), objectKey)
+	doc := models.Document{
+		ApplicationID: app.ID,
+		DocumentType:  docType,
+		ObjectKey:     objectKey,
+		FileHash:      fileHash,
+		SizeBytes:     int64(len(buf)),
+		MimeType:      contentType,
+		ScanStatus:    "NOT_SCANNED",
+	}
+	if err := d.DB.WithContext(ctx).Create(&doc).Error; err != nil {
+		_ = d.Store.Delete(ctx, objectKey)
 		if singlePerType[docType] && isUniqueViolation(err) {
 			c.JSON(409, gin.H{"error": "DOCUMENT_TYPE_ALREADY_UPLOADED"})
 			return
@@ -118,7 +117,7 @@ func (d Deps) handleUploadDocument(c *gin.Context) {
 		c.JSON(500, gin.H{"error": "INTERNAL_ERROR"})
 		return
 	}
-	c.JSON(200, gin.H{"message": "อัปโหลดเอกสารแล้ว", "objectKey": objectKey, "documentId": documentID})
+	c.JSON(200, gin.H{"message": "อัปโหลดเอกสารแล้ว", "objectKey": objectKey, "documentId": doc.ID})
 }
 
 // handleDeleteDocument godoc
@@ -134,24 +133,24 @@ func (d Deps) handleUploadDocument(c *gin.Context) {
 func (d Deps) handleDeleteDocument(c *gin.Context) {
 	userID := c.GetString("userID")
 	documentID := c.Param("documentId")
+	ctx := c.Request.Context()
 
-	var objectKey, status string
-	err := d.Pool.QueryRow(c.Request.Context(),
-		`select doc.object_key, a.status from app_private.documents doc
-		 join app_private.applications a on a.id = doc.application_id
-		 where doc.id = $1 and a.user_id = $2`,
-		documentID, userID,
-	).Scan(&objectKey, &status)
-	if err != nil {
+	var doc models.Document
+	if err := d.DB.WithContext(ctx).Where("id = ?", documentID).First(&doc).Error; err != nil {
 		c.JSON(404, gin.H{"error": "NOT_FOUND"})
 		return
 	}
-	if status != "DRAFT" {
+	var app models.Application
+	if err := d.DB.WithContext(ctx).Where("id = ? AND user_id = ?", doc.ApplicationID, userID).First(&app).Error; err != nil {
+		c.JSON(404, gin.H{"error": "NOT_FOUND"})
+		return
+	}
+	if app.Status != "DRAFT" {
 		c.JSON(409, gin.H{"error": "INVALID_STATE_TRANSITION"})
 		return
 	}
 
-	_, _ = d.Pool.Exec(c.Request.Context(), `delete from app_private.documents where id = $1`, documentID)
-	_ = d.Store.Delete(c.Request.Context(), objectKey)
+	d.DB.WithContext(ctx).Delete(&doc)
+	_ = d.Store.Delete(ctx, doc.ObjectKey)
 	c.JSON(200, gin.H{"message": "ลบเอกสารแล้ว"})
 }

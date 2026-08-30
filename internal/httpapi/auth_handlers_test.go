@@ -9,35 +9,36 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"gorm.io/gorm"
 
 	"github.com/domozzz/welfare/internal/authotp"
+	"github.com/domozzz/welfare/internal/dbtx"
 	"github.com/domozzz/welfare/internal/mailer"
 	"github.com/domozzz/welfare/internal/session"
 	"github.com/domozzz/welfare/internal/storage"
 )
 
-func newTestRouter(t *testing.T) (*gin.Engine, *mailer.Fake, *pgxpool.Pool) {
+func newTestRouter(t *testing.T) (*gin.Engine, *mailer.Fake, *gorm.DB) {
 	url := os.Getenv("TEST_DATABASE_URL")
 	if url == "" {
 		t.Skip("TEST_DATABASE_URL not set")
 	}
-	pool, err := pgxpool.New(context.Background(), url)
+	db, err := dbtx.NewDB(context.Background(), url)
 	if err != nil {
-		t.Fatalf("pool: %v", err)
+		t.Fatalf("db: %v", err)
 	}
 	fakeMail := &mailer.Fake{}
 	d := Deps{
-		Pool:            pool,
-		OTP:             &authotp.Store{Pool: pool, Pepper: "test-pepper"},
-		Sessions:        &session.Store{Pool: pool},
+		DB:              db,
+		OTP:             &authotp.Store{DB: db, Pepper: "test-pepper"},
+		Sessions:        &session.Store{DB: db},
 		Mail:            fakeMail,
 		Store:           storage.NewFake(),
 		CookieDomain:    "localhost",
 		OTPPepper:       "test-pepper",
 		CitizenIDPepper: "test-citizen-pepper",
 	}
-	return NewRouter(d), fakeMail, pool
+	return NewRouter(d), fakeMail, db
 }
 
 func TestOTPRequest_SendsEmailAndReturnsGenericResponse(t *testing.T) {
@@ -58,7 +59,7 @@ func TestOTPRequest_SendsEmailAndReturnsGenericResponse(t *testing.T) {
 }
 
 func TestOTPRequest_SendFailureMarksChallengeSendFailed(t *testing.T) {
-	r, fakeMail, pool := newTestRouter(t)
+	r, fakeMail, db := newTestRouter(t)
 	fakeMail.FailNext = true
 
 	email := "send-failure@example.com"
@@ -73,11 +74,11 @@ func TestOTPRequest_SendFailureMarksChallengeSendFailed(t *testing.T) {
 	}
 
 	var status string
-	err := pool.QueryRow(context.Background(),
+	err := db.WithContext(context.Background()).Raw(
 		`select status from app_private.email_otp_challenges
-		 where email_normalized = $1 order by created_at desc limit 1`,
+		 where email_normalized = ? order by created_at desc limit 1`,
 		email,
-	).Scan(&status)
+	).Row().Scan(&status)
 	if err != nil {
 		t.Fatalf("select status: %v", err)
 	}
@@ -91,15 +92,15 @@ func TestOTPRequest_SuperAdminBypassSendsNoEmail(t *testing.T) {
 	if url == "" {
 		t.Skip("TEST_DATABASE_URL not set")
 	}
-	pool, err := pgxpool.New(context.Background(), url)
+	db, err := dbtx.NewDB(context.Background(), url)
 	if err != nil {
-		t.Fatalf("pool: %v", err)
+		t.Fatalf("db: %v", err)
 	}
 	fakeMail := &mailer.Fake{}
 	r := NewRouter(Deps{
-		Pool:            pool,
-		OTP:             &authotp.Store{Pool: pool, Pepper: "test-pepper"},
-		Sessions:        &session.Store{Pool: pool},
+		DB:              db,
+		OTP:             &authotp.Store{DB: db, Pepper: "test-pepper"},
+		Sessions:        &session.Store{DB: db},
 		Mail:            fakeMail,
 		Store:           storage.NewFake(),
 		CookieDomain:    "localhost",
@@ -125,14 +126,14 @@ func TestOTPVerify_SuperAdminBypassCodeLogsInAsAdmin(t *testing.T) {
 	if url == "" {
 		t.Skip("TEST_DATABASE_URL not set")
 	}
-	pool, err := pgxpool.New(context.Background(), url)
+	db, err := dbtx.NewDB(context.Background(), url)
 	if err != nil {
-		t.Fatalf("pool: %v", err)
+		t.Fatalf("db: %v", err)
 	}
 	r := NewRouter(Deps{
-		Pool:            pool,
-		OTP:             &authotp.Store{Pool: pool, Pepper: "test-pepper"},
-		Sessions:        &session.Store{Pool: pool},
+		DB:              db,
+		OTP:             &authotp.Store{DB: db, Pepper: "test-pepper"},
+		Sessions:        &session.Store{DB: db},
 		Mail:            &mailer.Fake{},
 		Store:           storage.NewFake(),
 		CookieDomain:    "localhost",
@@ -150,9 +151,9 @@ func TestOTPVerify_SuperAdminBypassCodeLogsInAsAdmin(t *testing.T) {
 	}
 
 	var role string
-	if err := pool.QueryRow(context.Background(),
-		`select role from app_private.users where email_normalized = $1`, "super-verify@example.com",
-	).Scan(&role); err != nil || role != "ADMIN" {
+	if err := db.WithContext(context.Background()).Raw(
+		`select role from app_private.users where email_normalized = ?`, "super-verify@example.com",
+	).Row().Scan(&role); err != nil || role != "ADMIN" {
 		t.Fatalf("stored role = %q, err=%v, want ADMIN", role, err)
 	}
 }
@@ -162,14 +163,14 @@ func TestOTPVerify_WrongCodeForSuperAdminEmailIsRejected(t *testing.T) {
 	if url == "" {
 		t.Skip("TEST_DATABASE_URL not set")
 	}
-	pool, err := pgxpool.New(context.Background(), url)
+	db, err := dbtx.NewDB(context.Background(), url)
 	if err != nil {
-		t.Fatalf("pool: %v", err)
+		t.Fatalf("db: %v", err)
 	}
 	r := NewRouter(Deps{
-		Pool:            pool,
-		OTP:             &authotp.Store{Pool: pool, Pepper: "test-pepper"},
-		Sessions:        &session.Store{Pool: pool},
+		DB:              db,
+		OTP:             &authotp.Store{DB: db, Pepper: "test-pepper"},
+		Sessions:        &session.Store{DB: db},
 		Mail:            &mailer.Fake{},
 		Store:           storage.NewFake(),
 		CookieDomain:    "localhost",
@@ -191,8 +192,8 @@ func TestOTPVerify_WrongCodeForSuperAdminEmailIsRejected(t *testing.T) {
 }
 
 func TestOTPVerify_CreatesSessionAndMeReturnsRegister(t *testing.T) {
-	r, fakeMail, pool := newTestRouter(t)
-	_ = pool
+	r, fakeMail, db := newTestRouter(t)
+	_ = db
 
 	reqBody := strings.NewReader(`{"email":"newcitizen@example.com"}`)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/email-otp/request", reqBody)

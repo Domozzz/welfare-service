@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"gorm.io/gorm"
+
+	"github.com/domozzz/welfare/internal/models"
 )
 
 var ErrSessionInvalid = errors.New("invalid session")
@@ -25,7 +27,7 @@ type Session struct {
 }
 
 type Store struct {
-	Pool *pgxpool.Pool
+	DB *gorm.DB
 }
 
 func hashToken(token string) string {
@@ -46,36 +48,34 @@ func (s *Store) Create(ctx context.Context, userID, role string, ttl time.Durati
 	if err != nil {
 		return "", err
 	}
-	_, err = s.Pool.Exec(ctx,
-		`insert into app_private.sessions (user_id, token_hash, role, expires_at)
-		 values ($1, $2, $3, now() + $4)`,
-		userID, hashToken(token), role, ttl,
-	)
-	if err != nil {
+	record := models.Session{
+		UserID:    userID,
+		TokenHash: hashToken(token),
+		Role:      role,
+		ExpiresAt: time.Now().Add(ttl),
+	}
+	if err := s.DB.WithContext(ctx).Create(&record).Error; err != nil {
 		return "", err
 	}
 	return token, nil
 }
 
 func (s *Store) Lookup(ctx context.Context, rawToken string) (Session, error) {
-	var sess Session
-	err := s.Pool.QueryRow(ctx,
-		`select user_id, role, expires_at from app_private.sessions
-		 where token_hash = $1 and revoked_at is null and expires_at > now()`,
-		hashToken(rawToken),
-	).Scan(&sess.UserID, &sess.Role, &sess.ExpiresAt)
+	var record models.Session
+	err := s.DB.WithContext(ctx).
+		Where("token_hash = ? AND revoked_at IS NULL AND expires_at > ?", hashToken(rawToken), time.Now()).
+		First(&record).Error
 	if err != nil {
 		return Session{}, ErrSessionInvalid
 	}
-	return sess, nil
+	return Session{UserID: record.UserID, Role: record.Role, ExpiresAt: record.ExpiresAt}, nil
 }
 
 func (s *Store) Revoke(ctx context.Context, rawToken string) error {
-	_, err := s.Pool.Exec(ctx,
-		`update app_private.sessions set revoked_at = now() where token_hash = $1`,
-		hashToken(rawToken),
-	)
-	return err
+	now := time.Now()
+	return s.DB.WithContext(ctx).Model(&models.Session{}).
+		Where("token_hash = ?", hashToken(rawToken)).
+		Update("revoked_at", &now).Error
 }
 
 func RequireSession(store *Store) gin.HandlerFunc {
