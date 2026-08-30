@@ -12,9 +12,5 @@ func notImplemented(c *gin.Context) {
 	c.JSON(501, gin.H{"error": "NOT_IMPLEMENTED"})
 }
 
-func (d Deps) handleAdminSummary(c *gin.Context)          { notImplemented(c) }
-func (d Deps) handleAdminListApplications(c *gin.Context) { notImplemented(c) }
-func (d Deps) handleAdminGetApplication(c *gin.Context)   { notImplemented(c) }
-func (d Deps) handleAdminDocumentURL(c *gin.Context)      { notImplemented(c) }
-func (d Deps) handleAdminApprove(c *gin.Context)          { notImplemented(c) }
-func (d Deps) handleAdminReject(c *gin.Context)           { notImplemented(c) }
+func (d Deps) handleAdminApprove(c *gin.Context) { notImplemented(c) }
+func (d Deps) handleAdminReject(c *gin.Context)  { notImplemented(c) }
