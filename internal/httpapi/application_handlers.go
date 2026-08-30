@@ -18,7 +18,7 @@ import (
 var registrationCutoff = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 
 // handleCheckCitizenIDStatus godoc
-// @Summary Check whether a citizen ID already has an application, and its status
+// @Summary Check whether a citizen ID is already registered to an application
 // @Tags applications
 // @Produce json
 // @Security SessionCookie
@@ -35,15 +35,15 @@ func (d Deps) handleCheckCitizenIDStatus(c *gin.Context) {
 	}
 
 	hash := citizenid.Hash(normalizedID, d.CitizenIDPepper)
-	var status string
+	// Deliberately only reports existence, never the application's status:
+	// that status (e.g. APPROVED/REJECTED) is another person's private welfare
+	// data and must not be discoverable by anyone who merely knows their ID
+	// number.
+	var discard string
 	err := d.Pool.QueryRow(c.Request.Context(),
 		`select status from app_private.applications where citizen_id_hash = $1`, hash,
-	).Scan(&status)
-	if err != nil {
-		c.JSON(200, gin.H{"exists": false})
-		return
-	}
-	c.JSON(200, gin.H{"exists": true, "status": status})
+	).Scan(&discard)
+	c.JSON(200, gin.H{"exists": err == nil})
 }
 
 func fieldErrorsResponse(c *gin.Context, errs []application.FieldError) {
