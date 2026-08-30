@@ -1,6 +1,10 @@
 package config
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
 
 func TestLoad_MissingRequiredVar(t *testing.T) {
 	t.Setenv("DATABASE_URL", "")
@@ -30,5 +34,21 @@ func TestLoad_Success(t *testing.T) {
 	}
 	if cfg.Port != "8080" {
 		t.Errorf("Port = %q, want 8080", cfg.Port)
+	}
+}
+
+func TestLoadDotEnv(t *testing.T) {
+	path := filepath.Join(t.TempDir(), ".env")
+	if err := os.WriteFile(path, []byte("DOTENV_TEST_A=fromfile\n# comment\n\nDOTENV_TEST_B=x\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DOTENV_TEST_B", "keep")
+	loadDotEnv(path)
+	t.Cleanup(func() { os.Unsetenv("DOTENV_TEST_A") })
+	if os.Getenv("DOTENV_TEST_A") != "fromfile" {
+		t.Fatalf("DOTENV_TEST_A = %q, want fromfile", os.Getenv("DOTENV_TEST_A"))
+	}
+	if os.Getenv("DOTENV_TEST_B") != "keep" {
+		t.Fatalf("DOTENV_TEST_B = %q, want keep", os.Getenv("DOTENV_TEST_B"))
 	}
 }
