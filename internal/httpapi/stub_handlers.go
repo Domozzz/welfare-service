@@ -12,12 +12,8 @@ func notImplemented(c *gin.Context) {
 	c.JSON(501, gin.H{"error": "NOT_IMPLEMENTED"})
 }
 
-func (d Deps) handleCreateApplication(c *gin.Context)     { notImplemented(c) }
-func (d Deps) handleUpdateApplication(c *gin.Context)     { notImplemented(c) }
-func (d Deps) handleGetMyApplication(c *gin.Context)      { notImplemented(c) }
 func (d Deps) handleUploadDocument(c *gin.Context)        { notImplemented(c) }
 func (d Deps) handleDeleteDocument(c *gin.Context)        { notImplemented(c) }
-func (d Deps) handleSubmitApplication(c *gin.Context)     { notImplemented(c) }
 func (d Deps) handleAdminSummary(c *gin.Context)          { notImplemented(c) }
 func (d Deps) handleAdminListApplications(c *gin.Context) { notImplemented(c) }
 func (d Deps) handleAdminGetApplication(c *gin.Context)   { notImplemented(c) }

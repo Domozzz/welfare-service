@@ -32,6 +32,7 @@ func newTestRouter(t *testing.T) (*gin.Engine, *mailer.Fake, *pgxpool.Pool) {
 		Sessions:     &session.Store{Pool: pool},
 		Mail:         fakeMail,
 		CookieDomain: "localhost",
+		OTPPepper:    "test-pepper",
 	}
 	return NewRouter(d), fakeMail, pool
 }

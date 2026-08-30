@@ -17,6 +17,7 @@ type Deps struct {
 	Mail         mailer.Mailer
 	Store        storage.ObjectStore
 	CookieDomain string
+	OTPPepper    string
 }
 
 func NewRouter(d Deps) *gin.Engine {
@@ -26,6 +27,10 @@ func NewRouter(d Deps) *gin.Engine {
 	// upload endpoints; the document-upload task must raise/override this
 	// for its route group if it needs bigger request bodies than JSON needs.
 	r.Use(LimitBody)
+	r.Use(func(c *gin.Context) {
+		c.Set("otpPepper", d.OTPPepper)
+		c.Next()
+	})
 
 	v1 := r.Group("/api/v1")
 	{
