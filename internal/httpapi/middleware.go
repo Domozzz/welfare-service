@@ -18,6 +18,16 @@ func LimitBody(c *gin.Context) {
 	c.Next()
 }
 
+// LimitBodyN caps request body size to maxBytes instead of the global
+// maxBodyBytes. Attach it per-route (after the global LimitBody) for
+// endpoints that need a larger cap, e.g. document uploads.
+func LimitBodyN(maxBytes int64) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBytes)
+		c.Next()
+	}
+}
+
 // BindStrictJSON decodes JSON rejecting unknown fields, returning false (and
 // writing a 422) if decoding fails.
 func BindStrictJSON(c *gin.Context, dst interface{}) bool {

@@ -23,9 +23,9 @@ type Deps struct {
 func NewRouter(d Deps) *gin.Engine {
 	r := gin.Default()
 	r.MaxMultipartMemory = 10 << 20 // 10 MiB, matches per-file limit
-	// ponytail: 1 MiB cap applies to every route including future multipart
-	// upload endpoints; the document-upload task must raise/override this
-	// for its route group if it needs bigger request bodies than JSON needs.
+	// Global 1 MiB cap for JSON endpoints; the document-upload route below
+	// overrides it with LimitBodyN(11<<20) since it needs to accept ~10 MiB
+	// files plus multipart overhead.
 	r.Use(LimitBody)
 	r.Use(func(c *gin.Context) {
 		c.Set("otpPepper", d.OTPPepper)
@@ -43,7 +43,7 @@ func NewRouter(d Deps) *gin.Engine {
 		user.POST("/applications", d.handleCreateApplication)
 		user.PUT("/applications/me", d.handleUpdateApplication)
 		user.GET("/applications/me", d.handleGetMyApplication)
-		user.POST("/applications/me/documents", d.handleUploadDocument)
+		user.POST("/applications/me/documents", LimitBodyN(11<<20), d.handleUploadDocument)
 		user.DELETE("/applications/me/documents/:documentId", d.handleDeleteDocument)
 		user.POST("/applications/me/submit", d.handleSubmitApplication)
 

@@ -1,0 +1,133 @@
+package httpapi
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io"
+
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+)
+
+const maxDocBytes = 10 << 20 // 10 MiB
+
+var allowedMimeTypes = map[string]string{
+	"application/pdf": "pdf",
+	"image/jpeg":      "jpg",
+	"image/png":       "png",
+}
+
+var singlePerType = map[string]bool{"ID_CARD_COPY": true, "INCOME_EVIDENCE": true}
+
+func (d Deps) handleUploadDocument(c *gin.Context) {
+	userID := c.GetString("userID")
+
+	var appID, status string
+	err := d.Pool.QueryRow(c.Request.Context(),
+		`select id, status from app_private.applications where user_id = $1`, userID,
+	).Scan(&appID, &status)
+	if err != nil {
+		c.JSON(404, gin.H{"error": "NOT_FOUND"})
+		return
+	}
+	if status != "DRAFT" {
+		c.JSON(409, gin.H{"error": "INVALID_STATE_TRANSITION"})
+		return
+	}
+
+	docType := c.PostForm("documentType")
+	if docType != "ID_CARD_COPY" && docType != "INCOME_EVIDENCE" && docType != "OTHER" {
+		c.JSON(422, gin.H{"error": "VALIDATION_ERROR", "field": "documentType"})
+		return
+	}
+
+	var existingCount int
+	_ = d.Pool.QueryRow(c.Request.Context(),
+		`select count(*) from app_private.documents where application_id = $1`, appID,
+	).Scan(&existingCount)
+	if existingCount >= 5 {
+		c.JSON(422, gin.H{"error": "TOO_MANY_DOCUMENTS"})
+		return
+	}
+
+	fileHeader, err := c.FormFile("file")
+	if err != nil {
+		c.JSON(422, gin.H{"error": "VALIDATION_ERROR", "field": "file"})
+		return
+	}
+	if fileHeader.Size > maxDocBytes {
+		c.JSON(422, gin.H{"error": "FILE_TOO_LARGE"})
+		return
+	}
+	contentType := fileHeader.Header.Get("Content-Type")
+	ext, allowed := allowedMimeTypes[contentType]
+	if !allowed {
+		c.JSON(422, gin.H{"error": "UNSUPPORTED_FILE_TYPE"})
+		return
+	}
+
+	f, err := fileHeader.Open()
+	if err != nil {
+		c.JSON(500, gin.H{"error": "INTERNAL_ERROR"})
+		return
+	}
+	defer f.Close()
+
+	hasher := sha256.New()
+	buf, err := io.ReadAll(io.TeeReader(f, hasher))
+	if err != nil {
+		c.JSON(500, gin.H{"error": "INTERNAL_ERROR"})
+		return
+	}
+	fileHash := hex.EncodeToString(hasher.Sum(nil))
+	objectKey := fmt.Sprintf("applications/%s/%s.%s", appID, uuid.NewString(), ext)
+
+	if err := d.Store.Put(c.Request.Context(), objectKey, bytes.NewReader(buf), int64(len(buf)), contentType); err != nil {
+		c.JSON(500, gin.H{"error": "INTERNAL_ERROR"})
+		return
+	}
+
+	_, err = d.Pool.Exec(c.Request.Context(),
+		`insert into app_private.documents
+		 (application_id, document_type, object_key, file_hash, size_bytes, mime_type)
+		 values ($1, $2, $3, $4, $5, $6)`,
+		appID, docType, objectKey, fileHash, len(buf), contentType,
+	)
+	if err != nil {
+		_ = d.Store.Delete(c.Request.Context(), objectKey)
+		if singlePerType[docType] {
+			c.JSON(409, gin.H{"error": "DOCUMENT_TYPE_ALREADY_UPLOADED"})
+			return
+		}
+		c.JSON(500, gin.H{"error": "INTERNAL_ERROR"})
+		return
+	}
+	c.JSON(200, gin.H{"message": "อัปโหลดเอกสารแล้ว", "objectKey": objectKey})
+}
+
+func (d Deps) handleDeleteDocument(c *gin.Context) {
+	userID := c.GetString("userID")
+	documentID := c.Param("documentId")
+
+	var objectKey, status string
+	err := d.Pool.QueryRow(c.Request.Context(),
+		`select doc.object_key, a.status from app_private.documents doc
+		 join app_private.applications a on a.id = doc.application_id
+		 where doc.id = $1 and a.user_id = $2`,
+		documentID, userID,
+	).Scan(&objectKey, &status)
+	if err != nil {
+		c.JSON(404, gin.H{"error": "NOT_FOUND"})
+		return
+	}
+	if status != "DRAFT" {
+		c.JSON(409, gin.H{"error": "INVALID_STATE_TRANSITION"})
+		return
+	}
+
+	_, _ = d.Pool.Exec(c.Request.Context(), `delete from app_private.documents where id = $1`, documentID)
+	_ = d.Store.Delete(c.Request.Context(), objectKey)
+	c.JSON(200, gin.H{"message": "ลบเอกสารแล้ว"})
+}

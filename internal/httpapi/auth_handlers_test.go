@@ -14,6 +14,7 @@ import (
 	"github.com/domozzz/welfare/internal/authotp"
 	"github.com/domozzz/welfare/internal/mailer"
 	"github.com/domozzz/welfare/internal/session"
+	"github.com/domozzz/welfare/internal/storage"
 )
 
 func newTestRouter(t *testing.T) (*gin.Engine, *mailer.Fake, *pgxpool.Pool) {
@@ -31,6 +32,7 @@ func newTestRouter(t *testing.T) (*gin.Engine, *mailer.Fake, *pgxpool.Pool) {
 		OTP:          &authotp.Store{Pool: pool, Pepper: "test-pepper"},
 		Sessions:     &session.Store{Pool: pool},
 		Mail:         fakeMail,
+		Store:        storage.NewFake(),
 		CookieDomain: "localhost",
 		OTPPepper:    "test-pepper",
 	}
