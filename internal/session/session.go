@@ -12,6 +12,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
+
+	"github.com/domozzz/welfare/internal/models"
 )
 
 var ErrSessionInvalid = errors.New("invalid session")
@@ -46,35 +48,34 @@ func (s *Store) Create(ctx context.Context, userID, role string, ttl time.Durati
 	if err != nil {
 		return "", err
 	}
-	err = s.DB.WithContext(ctx).Exec(
-		`insert into app_private.sessions (user_id, token_hash, role, expires_at)
-		 values (?, ?, ?, now() + ?)`,
-		userID, hashToken(token), role, ttl,
-	).Error
-	if err != nil {
+	record := models.Session{
+		UserID:    userID,
+		TokenHash: hashToken(token),
+		Role:      role,
+		ExpiresAt: time.Now().Add(ttl),
+	}
+	if err := s.DB.WithContext(ctx).Create(&record).Error; err != nil {
 		return "", err
 	}
 	return token, nil
 }
 
 func (s *Store) Lookup(ctx context.Context, rawToken string) (Session, error) {
-	var sess Session
-	err := s.DB.WithContext(ctx).Raw(
-		`select user_id, role, expires_at from app_private.sessions
-		 where token_hash = ? and revoked_at is null and expires_at > now()`,
-		hashToken(rawToken),
-	).Row().Scan(&sess.UserID, &sess.Role, &sess.ExpiresAt)
+	var record models.Session
+	err := s.DB.WithContext(ctx).
+		Where("token_hash = ? AND revoked_at IS NULL AND expires_at > ?", hashToken(rawToken), time.Now()).
+		First(&record).Error
 	if err != nil {
 		return Session{}, ErrSessionInvalid
 	}
-	return sess, nil
+	return Session{UserID: record.UserID, Role: record.Role, ExpiresAt: record.ExpiresAt}, nil
 }
 
 func (s *Store) Revoke(ctx context.Context, rawToken string) error {
-	return s.DB.WithContext(ctx).Exec(
-		`update app_private.sessions set revoked_at = now() where token_hash = ?`,
-		hashToken(rawToken),
-	).Error
+	now := time.Now()
+	return s.DB.WithContext(ctx).Model(&models.Session{}).
+		Where("token_hash = ?", hashToken(rawToken)).
+		Update("revoked_at", &now).Error
 }
 
 func RequireSession(store *Store) gin.HandlerFunc {

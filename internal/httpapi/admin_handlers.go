@@ -7,8 +7,10 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/domozzz/welfare/internal/application"
+	"github.com/domozzz/welfare/internal/models"
 )
 
 // errAbortTx is a sentinel used only to make (*gorm.DB).Transaction roll back
@@ -24,19 +26,21 @@ var errAbortTx = errors.New("abort transaction")
 // @Success 200 {object} map[string]interface{}
 // @Router /admin/dashboard/summary [get]
 func (d Deps) handleAdminSummary(c *gin.Context) {
-	rows, err := d.DB.WithContext(c.Request.Context()).Raw(
-		`select status, count(*) from app_private.applications group by status`).Rows()
-	if err != nil {
+	type statusCount struct {
+		Status string
+		Count  int
+	}
+	var rows []statusCount
+	if err := d.DB.WithContext(c.Request.Context()).Model(&models.Application{}).
+		Select("status, count(*) as count").
+		Group("status").
+		Scan(&rows).Error; err != nil {
 		c.JSON(500, gin.H{"error": "INTERNAL_ERROR"})
 		return
 	}
-	defer rows.Close()
 	counts := map[string]int{}
-	for rows.Next() {
-		var status string
-		var n int
-		_ = rows.Scan(&status, &n)
-		counts[status] = n
+	for _, r := range rows {
+		counts[r.Status] = r.Count
 	}
 	c.JSON(200, gin.H{"counts": counts})
 }
@@ -51,35 +55,26 @@ func (d Deps) handleAdminSummary(c *gin.Context) {
 // @Router /admin/applications [get]
 func (d Deps) handleAdminListApplications(c *gin.Context) {
 	status := c.DefaultQuery("status", "PENDING_REVIEW")
-	rows, err := d.DB.WithContext(c.Request.Context()).Raw(
-		`select a.id, a.application_no, a.status, a.submitted_at, u.email
-		 from app_private.applications a
-		 join app_private.users u on u.id = a.user_id
-		 where a.status = ?
-		 order by a.submitted_at asc nulls last`,
-		status,
-	).Rows()
-	if err != nil {
-		c.JSON(500, gin.H{"error": "INTERNAL_ERROR"})
-		return
-	}
-	defer rows.Close()
 
-	type row struct {
+	type queueRow struct {
 		ID            string     `json:"id"`
 		ApplicationNo *string    `json:"applicationNo"`
 		Status        string     `json:"status"`
 		SubmittedAt   *time.Time `json:"submittedAt"`
 		Email         string     `json:"email"`
 	}
-	results := []row{}
-	for rows.Next() {
-		var r row
-		if err := rows.Scan(&r.ID, &r.ApplicationNo, &r.Status, &r.SubmittedAt, &r.Email); err != nil {
-			c.JSON(500, gin.H{"error": "INTERNAL_ERROR"})
-			return
-		}
-		results = append(results, r)
+	results := []queueRow{}
+	err := d.DB.WithContext(c.Request.Context()).Model(&models.Application{}).
+		Select(`app_private.applications.id, app_private.applications.application_no,
+		        app_private.applications.status, app_private.applications.submitted_at,
+		        app_private.users.email`).
+		Joins("JOIN app_private.users ON app_private.users.id = app_private.applications.user_id").
+		Where("app_private.applications.status = ?", status).
+		Order("app_private.applications.submitted_at ASC NULLS LAST").
+		Scan(&results).Error
+	if err != nil {
+		c.JSON(500, gin.H{"error": "INTERNAL_ERROR"})
+		return
 	}
 	c.JSON(200, gin.H{"applications": results})
 }
@@ -95,41 +90,32 @@ func (d Deps) handleAdminListApplications(c *gin.Context) {
 // @Router /admin/applications/{id} [get]
 func (d Deps) handleAdminGetApplication(c *gin.Context) {
 	id := c.Param("id")
-	var (
-		formJSON        []byte
-		status          string
-		version         int
-		screeningResult *string
-		failedRulesJSON []byte
-		email           string
-		citizenIDLast4  string
-	)
-	err := d.DB.WithContext(c.Request.Context()).Raw(
-		`select a.form, a.status, a.version, a.screening_result, a.failed_rules, u.email, a.citizen_id_last4
-		 from app_private.applications a join app_private.users u on u.id = a.user_id
-		 where a.id = ?`,
-		id,
-	).Row().Scan(&formJSON, &status, &version, &screeningResult, &failedRulesJSON, &email, &citizenIDLast4)
-	if err != nil {
+	ctx := c.Request.Context()
+
+	var app models.Application
+	if err := d.DB.WithContext(ctx).Where("id = ?", id).First(&app).Error; err != nil {
 		c.JSON(404, gin.H{"error": "NOT_FOUND"})
 		return
 	}
+	var user models.User
+	_ = d.DB.WithContext(ctx).Where("id = ?", app.UserID).First(&user).Error
 
 	var form application.ApplicationForm
-	_ = json.Unmarshal(formJSON, &form)
+	_ = json.Unmarshal(app.Form, &form)
 	// The stored form has no citizen ID; surface only the last 4 digits.
-	form.CitizenID = citizenIDLast4
+	if app.CitizenIDLast4 != nil {
+		form.CitizenID = *app.CitizenIDLast4
+	}
 	var failedRules []string
-	_ = json.Unmarshal(failedRulesJSON, &failedRules)
+	_ = json.Unmarshal(app.FailedRules, &failedRules)
 	// A PASS screening stores a JSON null (nil slice marshaled with no
 	// failures); normalize to [] so API consumers always get an array.
 	if failedRules == nil {
 		failedRules = []string{}
 	}
 
-	docRows, _ := d.DB.WithContext(c.Request.Context()).Raw(
-		`select id, document_type, mime_type, size_bytes, scan_status from app_private.documents where application_id = ?`, id).Rows()
-	defer docRows.Close()
+	var documents []models.Document
+	d.DB.WithContext(ctx).Where("application_id = ?", app.ID).Find(&documents)
 	type doc struct {
 		ID         string `json:"id"`
 		Type       string `json:"documentType"`
@@ -137,16 +123,14 @@ func (d Deps) handleAdminGetApplication(c *gin.Context) {
 		SizeBytes  int64  `json:"sizeBytes"`
 		ScanStatus string `json:"scanStatus"`
 	}
-	docs := []doc{}
-	for docRows.Next() {
-		var dd doc
-		_ = docRows.Scan(&dd.ID, &dd.Type, &dd.MimeType, &dd.SizeBytes, &dd.ScanStatus)
-		docs = append(docs, dd)
+	docs := make([]doc, 0, len(documents))
+	for _, d := range documents {
+		docs = append(docs, doc{ID: d.ID, Type: d.DocumentType, MimeType: d.MimeType, SizeBytes: d.SizeBytes, ScanStatus: d.ScanStatus})
 	}
 
 	c.JSON(200, gin.H{
-		"status": status, "version": version, "email": email,
-		"screeningResult": screeningResult, "failedRules": failedRules,
+		"status": app.Status, "version": app.Version, "email": user.Email,
+		"screeningResult": app.ScreeningResult, "failedRules": failedRules,
 		"form": form, "documents": docs,
 	})
 }
@@ -164,16 +148,15 @@ func (d Deps) handleAdminGetApplication(c *gin.Context) {
 func (d Deps) handleAdminDocumentURL(c *gin.Context) {
 	applicationID := c.Param("id")
 	documentID := c.Param("documentId")
-	var objectKey string
-	err := d.DB.WithContext(c.Request.Context()).Raw(
-		`select object_key from app_private.documents where id = ? and application_id = ?`,
-		documentID, applicationID,
-	).Row().Scan(&objectKey)
-	if err != nil {
+
+	var doc models.Document
+	if err := d.DB.WithContext(c.Request.Context()).
+		Where("id = ? AND application_id = ?", documentID, applicationID).
+		First(&doc).Error; err != nil {
 		c.JSON(404, gin.H{"error": "NOT_FOUND"})
 		return
 	}
-	url, err := d.Store.PresignGet(c.Request.Context(), objectKey, 5*time.Minute)
+	url, err := d.Store.PresignGet(c.Request.Context(), doc.ObjectKey, 5*time.Minute)
 	if err != nil {
 		c.JSON(500, gin.H{"error": "INTERNAL_ERROR"})
 		return
@@ -201,36 +184,25 @@ func (d Deps) handleAdminDeleteApplication(c *gin.Context) {
 	applicationID := c.Param("id")
 	ctx := c.Request.Context()
 
-	rows, err := d.DB.WithContext(ctx).Raw(
-		`select object_key from app_private.documents where application_id = ?`, applicationID).Rows()
-	if err != nil {
-		c.JSON(500, gin.H{"error": "INTERNAL_ERROR"})
-		return
+	var documents []models.Document
+	d.DB.WithContext(ctx).Where("application_id = ?", applicationID).Find(&documents)
+	objectKeys := make([]string, len(documents))
+	for i, doc := range documents {
+		objectKeys[i] = doc.ObjectKey
 	}
-	var objectKeys []string
-	for rows.Next() {
-		var key string
-		if err := rows.Scan(&key); err != nil {
-			rows.Close()
-			c.JSON(500, gin.H{"error": "INTERNAL_ERROR"})
-			return
-		}
-		objectKeys = append(objectKeys, key)
-	}
-	rows.Close()
 
 	notFound := false
-	err = d.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Exec(`delete from app_private.notification_outbox where application_id = ?`, applicationID).Error; err != nil {
+	err := d.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("application_id = ?", applicationID).Delete(&models.NotificationOutbox{}).Error; err != nil {
 			return err
 		}
-		if err := tx.Exec(`delete from app_private.application_reviews where application_id = ?`, applicationID).Error; err != nil {
+		if err := tx.Where("application_id = ?", applicationID).Delete(&models.ApplicationReview{}).Error; err != nil {
 			return err
 		}
-		if err := tx.Exec(`delete from app_private.documents where application_id = ?`, applicationID).Error; err != nil {
+		if err := tx.Where("application_id = ?", applicationID).Delete(&models.Document{}).Error; err != nil {
 			return err
 		}
-		result := tx.Exec(`delete from app_private.applications where id = ?`, applicationID)
+		result := tx.Where("id = ?", applicationID).Delete(&models.Application{})
 		if result.Error != nil {
 			return result.Error
 		}
@@ -283,50 +255,41 @@ func (d Deps) handleAdminApprove(c *gin.Context) {
 
 	var outcome string
 	err := d.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var status string
-		var version int
-		if err := tx.Raw(
-			`select status, version from app_private.applications where id = ? for update`,
-			applicationID,
-		).Row().Scan(&status, &version); err != nil {
+		var app models.Application
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("id = ?", applicationID).First(&app).Error; err != nil {
 			outcome = "not_found"
 			return err
 		}
-		if version != body.ExpectedVersion {
+		if app.Version != body.ExpectedVersion {
 			outcome = "version_conflict"
 			return errAbortTx
 		}
-		if status != "PENDING_REVIEW" {
+		if app.Status != "PENDING_REVIEW" {
 			outcome = "invalid_state"
 			return errAbortTx
 		}
 
-		newVersion := version + 1
-		if err := tx.Exec(
-			`update app_private.applications
-			 set status = 'APPROVED', approved_at = now(), approved_by = ?, version = ?, updated_at = now()
-			 where id = ?`,
-			adminID, newVersion, applicationID,
-		).Error; err != nil {
+		newVersion := app.Version + 1
+		now := time.Now()
+		if err := tx.Model(&app).Updates(map[string]any{
+			"status": "APPROVED", "approved_at": &now, "approved_by": adminID, "version": newVersion,
+		}).Error; err != nil {
 			return err
 		}
 
-		if err := tx.Exec(
-			`insert into app_private.application_reviews (application_id, admin_id, decision, note, version)
-			 values (?, ?, 'APPROVED', ?, ?)`,
-			applicationID, adminID, body.Note, newVersion,
-		).Error; err != nil {
+		review := models.ApplicationReview{
+			ApplicationID: applicationID, AdminID: adminID, Decision: "APPROVED", Note: body.Note, Version: newVersion,
+		}
+		if err := tx.Create(&review).Error; err != nil {
 			return err
 		}
 
-		if err := tx.Exec(
-			`insert into app_private.notification_outbox (application_id, event_type, payload)
-			 values (?, 'APPLICATION_APPROVED_EMAIL', '{}'::jsonb)`,
-			applicationID,
-		).Error; err != nil {
-			return err
+		outbox := models.NotificationOutbox{
+			ApplicationID: applicationID, EventType: "APPLICATION_APPROVED_EMAIL",
+			Payload: []byte("{}"), Status: "PENDING", NextAttemptAt: time.Now(),
 		}
-		return nil
+		return tx.Create(&outbox).Error
 	})
 
 	switch outcome {
@@ -375,46 +338,41 @@ func (d Deps) handleAdminReject(c *gin.Context) {
 
 	var outcome string
 	err := d.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var status string
-		var version int
-		if err := tx.Raw(
-			`select status, version from app_private.applications where id = ? for update`,
-			applicationID,
-		).Row().Scan(&status, &version); err != nil {
+		var app models.Application
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("id = ?", applicationID).First(&app).Error; err != nil {
 			outcome = "not_found"
 			return err
 		}
-		if version != body.ExpectedVersion {
+		if app.Version != body.ExpectedVersion {
 			outcome = "version_conflict"
 			return errAbortTx
 		}
-		if status != "PENDING_REVIEW" {
+		if app.Status != "PENDING_REVIEW" {
 			outcome = "invalid_state"
 			return errAbortTx
 		}
 
-		newVersion := version + 1
-		if err := tx.Exec(
-			`update app_private.applications set status = 'REJECTED', version = ?, updated_at = now() where id = ?`,
-			newVersion, applicationID,
-		).Error; err != nil {
+		newVersion := app.Version + 1
+		if err := tx.Model(&app).Updates(map[string]any{
+			"status": "REJECTED", "version": newVersion,
+		}).Error; err != nil {
 			return err
 		}
-		if err := tx.Exec(
-			`insert into app_private.application_reviews (application_id, admin_id, decision, note, version)
-			 values (?, ?, 'REJECTED', ?, ?)`,
-			applicationID, adminID, body.Note, newVersion,
-		).Error; err != nil {
+
+		review := models.ApplicationReview{
+			ApplicationID: applicationID, AdminID: adminID, Decision: "REJECTED", Note: body.Note, Version: newVersion,
+		}
+		if err := tx.Create(&review).Error; err != nil {
 			return err
 		}
-		if err := tx.Exec(
-			`insert into app_private.notification_outbox (application_id, event_type, payload)
-			 values (?, 'APPLICATION_REJECTED_EMAIL', jsonb_build_object('note', ?::text))`,
-			applicationID, body.Note,
-		).Error; err != nil {
-			return err
+
+		payload, _ := json.Marshal(map[string]string{"note": body.Note})
+		outbox := models.NotificationOutbox{
+			ApplicationID: applicationID, EventType: "APPLICATION_REJECTED_EMAIL",
+			Payload: payload, Status: "PENDING", NextAttemptAt: time.Now(),
 		}
-		return nil
+		return tx.Create(&outbox).Error
 	})
 
 	switch outcome {

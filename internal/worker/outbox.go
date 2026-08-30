@@ -7,8 +7,10 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/domozzz/welfare/internal/mailer"
+	"github.com/domozzz/welfare/internal/models"
 )
 
 var retrySchedule = []time.Duration{
@@ -50,29 +52,16 @@ func processBatch(ctx context.Context, db *gorm.DB, mail mailer.Mailer) error {
 	var claimed []outboxRow
 
 	err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		rows, err := tx.Raw(
-			`select o.id, o.application_id, o.event_type, o.payload, o.attempts, u.email, a.application_no, coalesce(a.form->>'firstName', '')
-			 from app_private.notification_outbox o
-			 join app_private.applications a on a.id = o.application_id
-			 join app_private.users u on u.id = a.user_id
-			 where o.status = 'PENDING' and o.next_attempt_at <= now()
-			 order by o.next_attempt_at asc
-			 limit ?
-			 for update of o skip locked`,
-			batchSize,
-		).Rows()
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var r outboxRow
-			if err := rows.Scan(&r.ID, &r.ApplicationID, &r.EventType, &r.Payload, &r.Attempts, &r.Email, &r.ApplicationNo, &r.FirstName); err != nil {
-				return err
-			}
-			claimed = append(claimed, r)
-		}
-		return nil
+		return tx.Table("app_private.notification_outbox AS o").
+			Select(`o.id, o.application_id, o.event_type, o.payload, o.attempts, u.email, a.application_no,
+			        coalesce(a.form->>'firstName', '') as first_name`).
+			Joins("JOIN app_private.applications a ON a.id = o.application_id").
+			Joins("JOIN app_private.users u ON u.id = a.user_id").
+			Where("o.status = ? AND o.next_attempt_at <= ?", "PENDING", time.Now()).
+			Order("o.next_attempt_at ASC").
+			Limit(batchSize).
+			Clauses(clause.Locking{Strength: "UPDATE", Table: clause.Table{Name: "o"}, Options: "SKIP LOCKED"}).
+			Scan(&claimed).Error
 	})
 	if err != nil {
 		return err
@@ -101,26 +90,24 @@ func processBatch(ctx context.Context, db *gorm.DB, mail mailer.Mailer) error {
 		sendCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		sendErr := mail.Send(sendCtx, r.Email, subject, body)
 		cancel()
+
+		outbox := db.WithContext(ctx).Model(&models.NotificationOutbox{}).Where("id = ?", r.ID)
 		if sendErr == nil {
-			db.WithContext(ctx).Exec(`update app_private.notification_outbox set status = 'SENT' where id = ?`, r.ID)
+			outbox.Update("status", "SENT")
 			continue
 		}
 
 		attempts := r.Attempts + 1
 		if attempts >= maxAttempts {
-			db.WithContext(ctx).Exec(
-				`update app_private.notification_outbox set status = 'FAILED', attempts = ?, last_error = ? where id = ?`,
-				attempts, sendErr.Error(), r.ID,
-			)
+			outbox.Updates(map[string]any{
+				"status": "FAILED", "attempts": attempts, "last_error": sendErr.Error(),
+			})
 			continue
 		}
 		delay := retrySchedule[attempts-1]
-		db.WithContext(ctx).Exec(
-			`update app_private.notification_outbox
-			 set attempts = ?, next_attempt_at = now() + ?, last_error = ?
-			 where id = ?`,
-			attempts, delay, sendErr.Error(), r.ID,
-		)
+		outbox.Updates(map[string]any{
+			"attempts": attempts, "next_attempt_at": time.Now().Add(delay), "last_error": sendErr.Error(),
+		})
 	}
 	return nil
 }

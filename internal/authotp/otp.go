@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+
+	"github.com/domozzz/welfare/internal/models"
 )
 
 var (
@@ -63,34 +65,30 @@ type Store struct {
 func (s *Store) CreateChallenge(ctx context.Context, emailNormalized, requesterIP string) (string, string, error) {
 	db := s.DB.WithContext(ctx)
 
-	var lastCreated time.Time
-	err := db.Raw(
-		`select created_at from app_private.email_otp_challenges
-		 where email_normalized = ? order by created_at desc limit 1`,
-		emailNormalized,
-	).Row().Scan(&lastCreated)
-	if err == nil && time.Since(lastCreated) < resendCooldown {
+	var last models.EmailOTPChallenge
+	err := db.Where("email_normalized = ?", emailNormalized).
+		Order("created_at desc").
+		First(&last).Error
+	if err == nil && time.Since(last.CreatedAt) < resendCooldown {
 		return "", "", ErrRateLimited
 	}
 
-	var emailCount int
-	if err := db.Raw(
-		`select count(*) from app_private.email_otp_challenges
-		 where email_normalized = ? and created_at > now() - interval '1 hour'`,
-		emailNormalized,
-	).Row().Scan(&emailCount); err != nil {
+	hourAgo := time.Now().Add(-time.Hour)
+
+	var emailCount int64
+	if err := db.Model(&models.EmailOTPChallenge{}).
+		Where("email_normalized = ? AND created_at > ?", emailNormalized, hourAgo).
+		Count(&emailCount).Error; err != nil {
 		return "", "", err
 	}
 	if emailCount >= maxPerEmailHour {
 		return "", "", ErrRateLimited
 	}
 
-	var ipCount int
-	if err := db.Raw(
-		`select count(*) from app_private.email_otp_challenges
-		 where requester_ip = ? and created_at > now() - interval '1 hour'`,
-		requesterIP,
-	).Row().Scan(&ipCount); err != nil {
+	var ipCount int64
+	if err := db.Model(&models.EmailOTPChallenge{}).
+		Where("requester_ip = ? AND created_at > ?", requesterIP, hourAgo).
+		Count(&ipCount).Error; err != nil {
 		return "", "", err
 	}
 	if ipCount >= maxPerIPHour {
@@ -101,65 +99,54 @@ func (s *Store) CreateChallenge(ctx context.Context, emailNormalized, requesterI
 	if err != nil {
 		return "", "", err
 	}
-	hash := HashCode(code, s.Pepper)
 
-	var id string
-	err = db.Raw(
-		`insert into app_private.email_otp_challenges
-		 (email_normalized, code_hash, status, max_attempts, requester_ip, expires_at)
-		 values (?, ?, 'PENDING', ?, ?, now() + ?)
-		 returning id`,
-		emailNormalized, hash, maxAttempts, requesterIP, codeLifetime,
-	).Row().Scan(&id)
-	if err != nil {
+	challenge := models.EmailOTPChallenge{
+		EmailNormalized: emailNormalized,
+		Purpose:         "LOGIN",
+		CodeHash:        HashCode(code, s.Pepper),
+		Status:          "PENDING",
+		MaxAttempts:     maxAttempts,
+		RequesterIP:     requesterIP,
+		ExpiresAt:       time.Now().Add(codeLifetime),
+	}
+	if err := db.Create(&challenge).Error; err != nil {
 		return "", "", err
 	}
-	return id, code, nil
+	return challenge.ID, code, nil
 }
 
 // MarkSendFailed marks a challenge SEND_FAILED after the mail provider
 // rejected delivery, per the global constraint: no session may be created
 // off a challenge whose code the user never received.
 func (s *Store) MarkSendFailed(ctx context.Context, challengeID string) error {
-	return s.DB.WithContext(ctx).Exec(
-		`update app_private.email_otp_challenges set status = 'SEND_FAILED' where id = ?`,
-		challengeID,
-	).Error
+	return s.DB.WithContext(ctx).Model(&models.EmailOTPChallenge{}).
+		Where("id = ?", challengeID).
+		Update("status", "SEND_FAILED").Error
 }
 
 func (s *Store) VerifyChallenge(ctx context.Context, emailNormalized, code string) (bool, error) {
 	db := s.DB.WithContext(ctx)
 
-	var (
-		id        string
-		codeHash  string
-		attempts  int
-		maxAtt    int
-		expiresAt time.Time
-	)
-	err := db.Raw(
-		`select id, code_hash, attempts, max_attempts, expires_at
-		 from app_private.email_otp_challenges
-		 where email_normalized = ? and status = 'PENDING'
-		 order by created_at desc limit 1`,
-		emailNormalized,
-	).Row().Scan(&id, &codeHash, &attempts, &maxAtt, &expiresAt)
+	var challenge models.EmailOTPChallenge
+	err := db.Where("email_normalized = ? AND status = ?", emailNormalized, "PENDING").
+		Order("created_at desc").
+		First(&challenge).Error
 	if err != nil {
 		return false, ErrNoChallenge
 	}
-	if time.Now().After(expiresAt) {
-		db.Exec(`update app_private.email_otp_challenges set status = 'EXPIRED' where id = ?`, id)
+	if time.Now().After(challenge.ExpiresAt) {
+		db.Model(&challenge).Update("status", "EXPIRED")
 		return false, ErrExpired
 	}
-	if attempts >= maxAtt {
+	if challenge.Attempts >= challenge.MaxAttempts {
 		return false, ErrTooManyAttempts
 	}
 
-	if HashCode(code, s.Pepper) != codeHash {
-		db.Exec(`update app_private.email_otp_challenges set attempts = attempts + 1 where id = ?`, id)
+	if HashCode(code, s.Pepper) != challenge.CodeHash {
+		db.Model(&challenge).Update("attempts", gorm.Expr("attempts + 1"))
 		return false, nil
 	}
 
-	err = db.Exec(`update app_private.email_otp_challenges set status = 'CONSUMED' where id = ?`, id).Error
+	err = db.Model(&challenge).Update("status", "CONSUMED").Error
 	return true, err
 }
