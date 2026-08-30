@@ -131,3 +131,143 @@ func (d Deps) handleAdminDocumentURL(c *gin.Context) {
 	}
 	c.JSON(200, gin.H{"url": url, "expiresInSeconds": 300})
 }
+
+type approveBody struct {
+	ExpectedVersion int    `json:"expectedVersion"`
+	Note            string `json:"note"`
+}
+
+func (d Deps) handleAdminApprove(c *gin.Context) {
+	var body approveBody
+	if !BindStrictJSON(c, &body) {
+		return
+	}
+	applicationID := c.Param("id")
+	adminID := c.GetString("userID")
+
+	tx, err := d.Pool.Begin(c.Request.Context())
+	if err != nil {
+		c.JSON(500, gin.H{"error": "INTERNAL_ERROR"})
+		return
+	}
+	defer tx.Rollback(c.Request.Context())
+
+	var status string
+	var version int
+	err = tx.QueryRow(c.Request.Context(),
+		`select status, version from app_private.applications where id = $1 for update`,
+		applicationID,
+	).Scan(&status, &version)
+	if err != nil {
+		c.JSON(404, gin.H{"error": "NOT_FOUND"})
+		return
+	}
+	if version != body.ExpectedVersion {
+		c.JSON(409, gin.H{"error": "APPLICATION_VERSION_CONFLICT"})
+		return
+	}
+	if status != "PENDING_REVIEW" {
+		c.JSON(409, gin.H{"error": "INVALID_STATE_TRANSITION"})
+		return
+	}
+
+	newVersion := version + 1
+	_, err = tx.Exec(c.Request.Context(),
+		`update app_private.applications
+		 set status = 'APPROVED', approved_at = now(), approved_by = $2, version = $3, updated_at = now()
+		 where id = $1`,
+		applicationID, adminID, newVersion,
+	)
+	if err != nil {
+		c.JSON(500, gin.H{"error": "INTERNAL_ERROR"})
+		return
+	}
+
+	_, err = tx.Exec(c.Request.Context(),
+		`insert into app_private.application_reviews (application_id, admin_id, decision, note, version)
+		 values ($1, $2, 'APPROVED', $3, $4)`,
+		applicationID, adminID, body.Note, newVersion,
+	)
+	if err != nil {
+		c.JSON(500, gin.H{"error": "INTERNAL_ERROR"})
+		return
+	}
+
+	_, err = tx.Exec(c.Request.Context(),
+		`insert into app_private.notification_outbox (application_id, event_type, payload)
+		 values ($1, 'APPLICATION_APPROVED_EMAIL', '{}'::jsonb)`,
+		applicationID,
+	)
+	if err != nil {
+		c.JSON(500, gin.H{"error": "INTERNAL_ERROR"})
+		return
+	}
+
+	if err := tx.Commit(c.Request.Context()); err != nil {
+		c.JSON(500, gin.H{"error": "INTERNAL_ERROR"})
+		return
+	}
+	c.JSON(200, gin.H{"message": "อนุมัติใบสมัครแล้ว"})
+}
+
+type rejectBody struct {
+	ExpectedVersion int    `json:"expectedVersion"`
+	Note            string `json:"note"`
+}
+
+func (d Deps) handleAdminReject(c *gin.Context) {
+	var body rejectBody
+	if !BindStrictJSON(c, &body) {
+		return
+	}
+	applicationID := c.Param("id")
+	adminID := c.GetString("userID")
+
+	tx, err := d.Pool.Begin(c.Request.Context())
+	if err != nil {
+		c.JSON(500, gin.H{"error": "INTERNAL_ERROR"})
+		return
+	}
+	defer tx.Rollback(c.Request.Context())
+
+	var status string
+	var version int
+	err = tx.QueryRow(c.Request.Context(),
+		`select status, version from app_private.applications where id = $1 for update`,
+		applicationID,
+	).Scan(&status, &version)
+	if err != nil {
+		c.JSON(404, gin.H{"error": "NOT_FOUND"})
+		return
+	}
+	if version != body.ExpectedVersion {
+		c.JSON(409, gin.H{"error": "APPLICATION_VERSION_CONFLICT"})
+		return
+	}
+	if status != "PENDING_REVIEW" {
+		c.JSON(409, gin.H{"error": "INVALID_STATE_TRANSITION"})
+		return
+	}
+
+	newVersion := version + 1
+	if _, err := tx.Exec(c.Request.Context(),
+		`update app_private.applications set status = 'REJECTED', version = $2, updated_at = now() where id = $1`,
+		applicationID, newVersion,
+	); err != nil {
+		c.JSON(500, gin.H{"error": "INTERNAL_ERROR"})
+		return
+	}
+	if _, err := tx.Exec(c.Request.Context(),
+		`insert into app_private.application_reviews (application_id, admin_id, decision, note, version)
+		 values ($1, $2, 'REJECTED', $3, $4)`,
+		applicationID, adminID, body.Note, newVersion,
+	); err != nil {
+		c.JSON(500, gin.H{"error": "INTERNAL_ERROR"})
+		return
+	}
+	if err := tx.Commit(c.Request.Context()); err != nil {
+		c.JSON(500, gin.H{"error": "INTERNAL_ERROR"})
+		return
+	}
+	c.JSON(200, gin.H{"message": "ปฏิเสธใบสมัครแล้ว"})
+}

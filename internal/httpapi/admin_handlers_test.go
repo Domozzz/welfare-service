@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -72,6 +73,74 @@ func submitDraft(t *testing.T, r *gin.Engine, cookie *http.Cookie) {
 	submitReq := httptest.NewRequest(http.MethodPost, "/api/v1/applications/me/submit", nil)
 	submitReq.AddCookie(cookie)
 	r.ServeHTTP(httptest.NewRecorder(), submitReq)
+}
+
+func TestAdminApprove_VersionConflictReturns409(t *testing.T) {
+	r, fakeMail, pool := newTestRouter(t)
+	cookie := loginAsNewUser(t, r, fakeMail, "approve-user1@example.com")
+	submitDraft(t, r, cookie)
+
+	adminCookie := loginAsNewUser(t, r, fakeMail, "approve-admin1@example.com")
+	promoteToAdmin(t, pool, "approve-admin1@example.com")
+	adminCookie = reLogin(t, r, fakeMail, "approve-admin1@example.com")
+
+	var appID string
+	_ = pool.QueryRow(context.Background(),
+		`select a.id from app_private.applications a join app_private.users u on u.id=a.user_id
+		 where u.email_normalized = $1`, "approve-user1@example.com").Scan(&appID)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/applications/"+appID+"/approve",
+		strings.NewReader(`{"expectedVersion":99,"note":"test"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.AddCookie(adminCookie)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != 409 {
+		t.Fatalf("status = %d, want 409; body=%s", w.Code, w.Body.String())
+	}
+}
+
+func TestAdminApprove_HappyPathInsertsReviewAndOutbox(t *testing.T) {
+	r, fakeMail, pool := newTestRouter(t)
+	cookie := loginAsNewUser(t, r, fakeMail, "approve-user2@example.com")
+	submitDraft(t, r, cookie)
+
+	adminCookie := loginAsNewUser(t, r, fakeMail, "approve-admin2@example.com")
+	promoteToAdmin(t, pool, "approve-admin2@example.com")
+	adminCookie = reLogin(t, r, fakeMail, "approve-admin2@example.com")
+
+	var appID string
+	var version int
+	_ = pool.QueryRow(context.Background(),
+		`select a.id, a.version from app_private.applications a join app_private.users u on u.id=a.user_id
+		 where u.email_normalized = $1`, "approve-user2@example.com").Scan(&appID, &version)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/applications/"+appID+"/approve",
+		strings.NewReader(`{"expectedVersion":`+strconv.Itoa(version)+`,"note":"looks good"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.AddCookie(adminCookie)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != 200 {
+		t.Fatalf("status = %d, want 200; body=%s", w.Code, w.Body.String())
+	}
+
+	var reviewCount, outboxCount int
+	_ = pool.QueryRow(context.Background(), `select count(*) from app_private.application_reviews where application_id = $1`, appID).Scan(&reviewCount)
+	_ = pool.QueryRow(context.Background(), `select count(*) from app_private.notification_outbox where application_id = $1 and event_type = 'APPLICATION_APPROVED_EMAIL'`, appID).Scan(&outboxCount)
+	if reviewCount != 1 || outboxCount != 1 {
+		t.Fatalf("reviewCount=%d outboxCount=%d, want 1/1", reviewCount, outboxCount)
+	}
+
+	var secondReq = httptest.NewRequest(http.MethodPost, "/api/v1/admin/applications/"+appID+"/approve",
+		strings.NewReader(`{"expectedVersion":`+strconv.Itoa(version)+`,"note":"dup"}`))
+	secondReq.Header.Set("Content-Type", "application/json")
+	secondReq.AddCookie(adminCookie)
+	secondW := httptest.NewRecorder()
+	r.ServeHTTP(secondW, secondReq)
+	if secondW.Code != 409 {
+		t.Fatalf("second approve status = %d, want 409 (already approved)", secondW.Code)
+	}
 }
 
 func reLogin(t *testing.T, r *gin.Engine, fakeMail *mailer.Fake, email string) *http.Cookie {
