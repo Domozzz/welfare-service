@@ -67,6 +67,7 @@ func NewRouter(d Deps) *gin.Engine {
 		admin.GET("/applications/:id/documents/:documentId/access-url", d.handleAdminDocumentURL)
 		admin.POST("/applications/:id/approve", d.handleAdminApprove)
 		admin.POST("/applications/:id/reject", d.handleAdminReject)
+		admin.DELETE("/applications/:id", d.handleAdminDeleteApplication)
 	}
 	return r
 }

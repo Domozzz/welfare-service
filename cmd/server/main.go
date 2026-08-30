@@ -24,8 +24,8 @@ import (
 // @description Citizen welfare application intake, screening, and admin review API.
 // @BasePath /api/v1
 // @securityDefinitions.apikey SessionCookie
-// @in header
-// @name Cookie
+// @in cookie
+// @name session
 // @description Session cookie set by /auth/email-otp/verify.
 func main() {
 	cfg, err := config.Load()

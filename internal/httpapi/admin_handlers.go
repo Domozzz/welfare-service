@@ -174,6 +174,90 @@ func (d Deps) handleAdminDocumentURL(c *gin.Context) {
 	c.JSON(200, gin.H{"url": url, "expiresInSeconds": 300})
 }
 
+// handleAdminDeleteApplication godoc
+// @Summary Permanently delete an application and its documents (dev/test utility)
+// @Tags admin
+// @Produce json
+// @Security SessionCookie
+// @Param id path string true "Application ID"
+// @Success 200 {object} map[string]string
+// @Failure 404 {object} map[string]string
+// @Router /admin/applications/{id} [delete]
+//
+// ponytail: this bypasses the normal DRAFT/PENDING_REVIEW/APPROVED/REJECTED
+// workflow entirely and hard-deletes citizen data with no audit trail — it
+// exists only so a developer can reset a test account's one-application-per-user
+// constraint locally without burning another OTP email. Do not expose this in
+// a real deployment; a production system would need retention/audit rules
+// around deleting welfare records, which this endpoint deliberately skips.
+func (d Deps) handleAdminDeleteApplication(c *gin.Context) {
+	applicationID := c.Param("id")
+
+	rows, err := d.Pool.Query(c.Request.Context(),
+		`select object_key from app_private.documents where application_id = $1`, applicationID)
+	if err != nil {
+		c.JSON(500, gin.H{"error": "INTERNAL_ERROR"})
+		return
+	}
+	var objectKeys []string
+	for rows.Next() {
+		var key string
+		if err := rows.Scan(&key); err != nil {
+			rows.Close()
+			c.JSON(500, gin.H{"error": "INTERNAL_ERROR"})
+			return
+		}
+		objectKeys = append(objectKeys, key)
+	}
+	rows.Close()
+
+	tx, err := d.Pool.Begin(c.Request.Context())
+	if err != nil {
+		c.JSON(500, gin.H{"error": "INTERNAL_ERROR"})
+		return
+	}
+	defer tx.Rollback(c.Request.Context())
+
+	if _, err := tx.Exec(c.Request.Context(),
+		`delete from app_private.notification_outbox where application_id = $1`, applicationID,
+	); err != nil {
+		c.JSON(500, gin.H{"error": "INTERNAL_ERROR"})
+		return
+	}
+	if _, err := tx.Exec(c.Request.Context(),
+		`delete from app_private.application_reviews where application_id = $1`, applicationID,
+	); err != nil {
+		c.JSON(500, gin.H{"error": "INTERNAL_ERROR"})
+		return
+	}
+	if _, err := tx.Exec(c.Request.Context(),
+		`delete from app_private.documents where application_id = $1`, applicationID,
+	); err != nil {
+		c.JSON(500, gin.H{"error": "INTERNAL_ERROR"})
+		return
+	}
+	tag, err := tx.Exec(c.Request.Context(),
+		`delete from app_private.applications where id = $1`, applicationID,
+	)
+	if err != nil {
+		c.JSON(500, gin.H{"error": "INTERNAL_ERROR"})
+		return
+	}
+	if tag.RowsAffected() == 0 {
+		c.JSON(404, gin.H{"error": "NOT_FOUND"})
+		return
+	}
+	if err := tx.Commit(c.Request.Context()); err != nil {
+		c.JSON(500, gin.H{"error": "INTERNAL_ERROR"})
+		return
+	}
+
+	for _, key := range objectKeys {
+		_ = d.Store.Delete(c.Request.Context(), key)
+	}
+	c.JSON(200, gin.H{"message": "ลบใบสมัครแล้ว"})
+}
+
 type approveBody struct {
 	ExpectedVersion int    `json:"expectedVersion"`
 	Note            string `json:"note"`

@@ -1,84 +1,27 @@
 basePath: /api/v1
 definitions:
-  github_com_domozzz_welfare_internal_application.ApplicationForm:
-    properties:
-      address:
-        type: string
-      annualGovernmentCompensation:
-        type: string
-      annualIncome:
-        type: string
-      annualLifeInsurancePremium:
-        type: string
-      annualPaymentToOthers:
-        type: string
-      birthDate:
-        type: string
-      citizenId:
-        type: string
-      condominiumAreaSqm:
-        type: string
-      disqualifyingStatuses:
-        items:
-          type: string
-        type: array
-      financialAssetsTotal:
-        type: string
-      firstName:
-        type: string
-      hasCreditCard:
-        type: boolean
-      hasSecuritiesOrBonds:
-        type: boolean
-      informationCertified:
-        type: boolean
-      isClaimedAsTaxDependent:
-        type: boolean
-      isCompanyRelatedPerson:
-        type: boolean
-      isRegisteredFarmer:
-        type: boolean
-      isThaiCitizen:
-        type: boolean
-      lastName:
-        type: string
-      phone:
-        type: string
-      privacyConsentAccepted:
-        type: boolean
-      provinceCode:
-        type: string
-      residentialLandAreaSqWa:
-        type: string
-      title:
-        type: string
-      totalCreditLimit:
-        type: string
-      totalLandAreaRai:
-        type: string
-      vehicleDeclaration:
-        type: string
+  application.ApplicationForm:
     type: object
-  internal_httpapi.approveBody:
+  httpapi.approveBody:
     properties:
       expectedVersion:
         type: integer
       note:
         type: string
     type: object
-  internal_httpapi.otpRequestBody:
+  httpapi.otpRequestBody:
     properties:
       email:
         type: string
     type: object
-  internal_httpapi.otpVerifyBody:
+  httpapi.otpVerifyBody:
     properties:
       email:
         type: string
       otpCode:
         type: string
     type: object
-  internal_httpapi.rejectBody:
+  httpapi.rejectBody:
     properties:
       expectedVersion:
         type: integer
@@ -113,6 +56,33 @@ paths:
       tags:
       - admin
   /admin/applications/{id}:
+    delete:
+      parameters:
+      - description: Application ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - SessionCookie: []
+      summary: Permanently delete an application and its documents (dev/test utility)
+      tags:
+      - admin
     get:
       parameters:
       - description: Application ID
@@ -154,7 +124,7 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_httpapi.approveBody'
+          $ref: '#/definitions/httpapi.approveBody'
       produces:
       - application/json
       responses:
@@ -228,7 +198,7 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_httpapi.rejectBody'
+          $ref: '#/definitions/httpapi.rejectBody'
       produces:
       - application/json
       responses:
@@ -280,7 +250,7 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/github_com_domozzz_welfare_internal_application.ApplicationForm'
+          $ref: '#/definitions/application.ApplicationForm'
       produces:
       - application/json
       responses:
@@ -336,7 +306,7 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/github_com_domozzz_welfare_internal_application.ApplicationForm'
+          $ref: '#/definitions/application.ApplicationForm'
       produces:
       - application/json
       responses:
@@ -474,7 +444,7 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_httpapi.otpRequestBody'
+          $ref: '#/definitions/httpapi.otpRequestBody'
       produces:
       - application/json
       responses:
@@ -510,7 +480,7 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_httpapi.otpVerifyBody'
+          $ref: '#/definitions/httpapi.otpVerifyBody'
       produces:
       - application/json
       responses:
@@ -564,7 +534,7 @@ paths:
 securityDefinitions:
   SessionCookie:
     description: Session cookie set by /auth/email-otp/verify.
-    in: header
-    name: Cookie
+    in: cookie
+    name: session
     type: apiKey
 swagger: "2.0"

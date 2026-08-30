@@ -90,6 +90,49 @@ const docTemplate = `{
                         }
                     }
                 }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "SessionCookie": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin"
+                ],
+                "summary": "Permanently delete an application and its documents (dev/test utility)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Application ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
             }
         },
         "/admin/applications/{id}/approve": {
@@ -123,7 +166,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_httpapi.approveBody"
+                            "$ref": "#/definitions/httpapi.approveBody"
                         }
                     }
                 ],
@@ -239,7 +282,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_httpapi.rejectBody"
+                            "$ref": "#/definitions/httpapi.rejectBody"
                         }
                     }
                 ],
@@ -323,7 +366,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_domozzz_welfare_internal_application.ApplicationForm"
+                            "$ref": "#/definitions/application.ApplicationForm"
                         }
                     }
                 ],
@@ -412,7 +455,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_domozzz_welfare_internal_application.ApplicationForm"
+                            "$ref": "#/definitions/application.ApplicationForm"
                         }
                     }
                 ],
@@ -625,7 +668,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_httpapi.otpRequestBody"
+                            "$ref": "#/definitions/httpapi.otpRequestBody"
                         }
                     }
                 ],
@@ -680,7 +723,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_httpapi.otpVerifyBody"
+                            "$ref": "#/definitions/httpapi.otpVerifyBody"
                         }
                     }
                 ],
@@ -762,96 +805,10 @@ const docTemplate = `{
         }
     },
     "definitions": {
-        "github_com_domozzz_welfare_internal_application.ApplicationForm": {
-            "type": "object",
-            "properties": {
-                "address": {
-                    "type": "string"
-                },
-                "annualGovernmentCompensation": {
-                    "type": "string"
-                },
-                "annualIncome": {
-                    "type": "string"
-                },
-                "annualLifeInsurancePremium": {
-                    "type": "string"
-                },
-                "annualPaymentToOthers": {
-                    "type": "string"
-                },
-                "birthDate": {
-                    "type": "string"
-                },
-                "citizenId": {
-                    "type": "string"
-                },
-                "condominiumAreaSqm": {
-                    "type": "string"
-                },
-                "disqualifyingStatuses": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
-                },
-                "financialAssetsTotal": {
-                    "type": "string"
-                },
-                "firstName": {
-                    "type": "string"
-                },
-                "hasCreditCard": {
-                    "type": "boolean"
-                },
-                "hasSecuritiesOrBonds": {
-                    "type": "boolean"
-                },
-                "informationCertified": {
-                    "type": "boolean"
-                },
-                "isClaimedAsTaxDependent": {
-                    "type": "boolean"
-                },
-                "isCompanyRelatedPerson": {
-                    "type": "boolean"
-                },
-                "isRegisteredFarmer": {
-                    "type": "boolean"
-                },
-                "isThaiCitizen": {
-                    "type": "boolean"
-                },
-                "lastName": {
-                    "type": "string"
-                },
-                "phone": {
-                    "type": "string"
-                },
-                "privacyConsentAccepted": {
-                    "type": "boolean"
-                },
-                "provinceCode": {
-                    "type": "string"
-                },
-                "residentialLandAreaSqWa": {
-                    "type": "string"
-                },
-                "title": {
-                    "type": "string"
-                },
-                "totalCreditLimit": {
-                    "type": "string"
-                },
-                "totalLandAreaRai": {
-                    "type": "string"
-                },
-                "vehicleDeclaration": {
-                    "type": "string"
-                }
-            }
+        "application.ApplicationForm": {
+            "type": "object"
         },
-        "internal_httpapi.approveBody": {
+        "httpapi.approveBody": {
             "type": "object",
             "properties": {
                 "expectedVersion": {
@@ -862,7 +819,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_httpapi.otpRequestBody": {
+        "httpapi.otpRequestBody": {
             "type": "object",
             "properties": {
                 "email": {
@@ -870,7 +827,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_httpapi.otpVerifyBody": {
+        "httpapi.otpVerifyBody": {
             "type": "object",
             "properties": {
                 "email": {
@@ -881,7 +838,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_httpapi.rejectBody": {
+        "httpapi.rejectBody": {
             "type": "object",
             "properties": {
                 "expectedVersion": {
@@ -897,8 +854,8 @@ const docTemplate = `{
         "SessionCookie": {
             "description": "Session cookie set by /auth/email-otp/verify.",
             "type": "apiKey",
-            "name": "Cookie",
-            "in": "header"
+            "name": "session",
+            "in": "cookie"
         }
     }
 }`
