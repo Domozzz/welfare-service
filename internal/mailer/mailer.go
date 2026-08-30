@@ -3,42 +3,37 @@ package mailer
 import (
 	"context"
 	"fmt"
-
-	"github.com/aws/aws-sdk-go-v2/aws"
-	awscfg "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/service/ses"
-	"github.com/aws/aws-sdk-go-v2/service/ses/types"
+	"net/smtp"
 )
 
 type Mailer interface {
 	Send(ctx context.Context, toEmail, subject, body string) error
 }
 
-type sesMailer struct {
-	client *ses.Client
-	from   string
+// smtpMailer sends via SES's SMTP interface (net/smtp), the same path
+// AWS_ACCESS_KEY/SECRET-based SES API access would use but keyed off
+// SMTP credentials instead — needed because IAM users often carry S3
+// permissions without a matching ses:SendEmail grant.
+type smtpMailer struct {
+	host, port, user, pass, from string
 }
 
-func NewSES(region, fromAddress string) (Mailer, error) {
-	cfg, err := awscfg.LoadDefaultConfig(context.Background(), awscfg.WithRegion(region))
-	if err != nil {
-		return nil, fmt.Errorf("load aws config: %w", err)
+func NewSES(host, port, user, pass, from string) (Mailer, error) {
+	if host == "" || port == "" || user == "" || pass == "" || from == "" {
+		return nil, fmt.Errorf("smtp mailer: host, port, user, pass, and from must all be set")
 	}
-	return &sesMailer{client: ses.NewFromConfig(cfg), from: fromAddress}, nil
+	return &smtpMailer{host: host, port: port, user: user, pass: pass, from: from}, nil
 }
 
-func (m *sesMailer) Send(ctx context.Context, toEmail, subject, body string) error {
-	_, err := m.client.SendEmail(ctx, &ses.SendEmailInput{
-		Source: aws.String(m.from),
-		Destination: &types.Destination{
-			ToAddresses: []string{toEmail},
-		},
-		Message: &types.Message{
-			Subject: &types.Content{Data: aws.String(subject)},
-			Body:    &types.Body{Text: &types.Content{Data: aws.String(body)}},
-		},
-	})
-	return err
+func (m *smtpMailer) Send(ctx context.Context, toEmail, subject, body string) error {
+	msg := "From: " + m.from + "\r\n" +
+		"To: " + toEmail + "\r\n" +
+		"Subject: " + subject + "\r\n" +
+		"MIME-Version: 1.0\r\n" +
+		"Content-Type: text/plain; charset=utf-8\r\n" +
+		"\r\n" + body
+	auth := smtp.PlainAuth("", m.user, m.pass, m.host)
+	return smtp.SendMail(m.host+":"+m.port, auth, m.from, []string{toEmail}, []byte(msg))
 }
 
 type FakeMail struct {

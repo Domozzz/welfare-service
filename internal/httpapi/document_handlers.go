@@ -82,7 +82,7 @@ func (d Deps) handleUploadDocument(c *gin.Context) {
 		return
 	}
 	fileHash := hex.EncodeToString(hasher.Sum(nil))
-	objectKey := fmt.Sprintf("applications/%s/%s.%s", appID, uuid.NewString(), ext)
+	objectKey := fmt.Sprintf("welfare/applications/%s/%s.%s", appID, uuid.NewString(), ext)
 
 	if err := d.Store.Put(c.Request.Context(), objectKey, bytes.NewReader(buf), int64(len(buf)), contentType); err != nil {
 		c.JSON(500, gin.H{"error": "INTERNAL_ERROR"})

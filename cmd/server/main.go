@@ -31,7 +31,7 @@ func main() {
 	}
 	defer pool.Close()
 
-	mail, err := mailer.NewSES(cfg.SESRegion, "no-reply@example.com")
+	mail, err := mailer.NewSES(cfg.SMTPHost, cfg.SMTPPort, cfg.SMTPUser, cfg.SMTPPass, cfg.SESFromAddress)
 	if err != nil {
 		log.Fatalf("mailer: %v", err)
 	}
