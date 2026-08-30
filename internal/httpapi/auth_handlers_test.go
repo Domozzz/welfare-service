@@ -98,7 +98,7 @@ func TestOTPVerify_CreatesSessionAndMeReturnsRegister(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatalf("request status = %d", w.Code)
 	}
-	code := fakeMail.Sent[len(fakeMail.Sent)-1].Body[len(fakeMail.Sent[len(fakeMail.Sent)-1].Body)-6:]
+	code := extractOTPCode(fakeMail.Sent[len(fakeMail.Sent)-1].Body)
 
 	verifyBody := strings.NewReader(`{"email":"newcitizen@example.com","otpCode":"` + code + `"}`)
 	vreq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/email-otp/verify", verifyBody)

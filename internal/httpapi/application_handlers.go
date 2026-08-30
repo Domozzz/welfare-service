@@ -17,6 +17,35 @@ import (
 
 var registrationCutoff = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 
+// handleCheckCitizenIDStatus godoc
+// @Summary Check whether a citizen ID already has an application, and its status
+// @Tags applications
+// @Produce json
+// @Security SessionCookie
+// @Param citizenId query string true "13-digit Thai citizen ID"
+// @Success 200 {object} map[string]interface{}
+// @Failure 422 {object} map[string]string
+// @Router /citizen-id/status [get]
+func (d Deps) handleCheckCitizenIDStatus(c *gin.Context) {
+	raw := c.Query("citizenId")
+	normalizedID := citizenid.Normalize(raw)
+	if !citizenid.ValidateChecksum(normalizedID) {
+		c.JSON(422, gin.H{"error": "VALIDATION_ERROR", "field": "citizenId", "message": "เลขประจำตัวประชาชนไม่ถูกต้อง"})
+		return
+	}
+
+	hash := citizenid.Hash(normalizedID, d.CitizenIDPepper)
+	var status string
+	err := d.Pool.QueryRow(c.Request.Context(),
+		`select status from app_private.applications where citizen_id_hash = $1`, hash,
+	).Scan(&status)
+	if err != nil {
+		c.JSON(200, gin.H{"exists": false})
+		return
+	}
+	c.JSON(200, gin.H{"exists": true, "status": status})
+}
+
 func fieldErrorsResponse(c *gin.Context, errs []application.FieldError) {
 	c.JSON(422, gin.H{"error": "VALIDATION_ERROR", "fields": errs})
 }

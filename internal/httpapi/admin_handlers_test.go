@@ -148,12 +148,15 @@ func reLogin(t *testing.T, r *gin.Engine, fakeMail *mailer.Fake, email string) *
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/email-otp/request", strings.NewReader(`{"email":"`+email+`"}`))
 	req.Header.Set("Content-Type", "application/json")
 	r.ServeHTTP(httptest.NewRecorder(), req)
-	code := fakeMail.Sent[len(fakeMail.Sent)-1].Body
-	code = code[len(code)-6:]
+	code := extractOTPCode(fakeMail.Sent[len(fakeMail.Sent)-1].Body)
 	vreq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/email-otp/verify",
 		strings.NewReader(`{"email":"`+email+`","otpCode":"`+code+`"}`))
 	vreq.Header.Set("Content-Type", "application/json")
 	vw := httptest.NewRecorder()
 	r.ServeHTTP(vw, vreq)
-	return vw.Result().Cookies()[0]
+	cookies := vw.Result().Cookies()
+	if vw.Code != 200 || len(cookies) == 0 {
+		t.Fatalf("verify failed: status=%d body=%s", vw.Code, vw.Body.String())
+	}
+	return cookies[0]
 }

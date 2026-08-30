@@ -53,6 +53,7 @@ func NewRouter(d Deps) *gin.Engine {
 		user := v1.Group("", session.RequireSession(d.Sessions), session.RequireRole("USER"))
 		// Everything except the upload route gets the 1 MiB JSON cap.
 		userJSON := user.Group("", LimitBody)
+		userJSON.GET("/citizen-id/status", d.handleCheckCitizenIDStatus)
 		userJSON.POST("/applications", d.handleCreateApplication)
 		userJSON.PUT("/applications/me", d.handleUpdateApplication)
 		userJSON.GET("/applications/me", d.handleGetMyApplication)

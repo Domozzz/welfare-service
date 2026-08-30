@@ -3,6 +3,7 @@ package httpapi
 import (
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -10,6 +11,15 @@ import (
 
 	"github.com/domozzz/welfare/internal/mailer"
 )
+
+var otpCodePattern = regexp.MustCompile(`\d{6}`)
+
+// extractOTPCode pulls the 6-digit code out of an OTP email body. The code
+// is embedded mid-sentence in the Thai message, not at the string's end, so
+// slicing the last N bytes silently grabs multi-byte Thai text instead.
+func extractOTPCode(body string) string {
+	return otpCodePattern.FindString(body)
+}
 
 func loginAsNewUser(t *testing.T, r *gin.Engine, fakeMail *mailer.Fake, email string) *http.Cookie {
 	t.Helper()
@@ -19,14 +29,18 @@ func loginAsNewUser(t *testing.T, r *gin.Engine, fakeMail *mailer.Fake, email st
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 	last := fakeMail.Sent[len(fakeMail.Sent)-1]
-	code := last.Body[len(last.Body)-6:]
+	code := extractOTPCode(last.Body)
 
 	vreq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/email-otp/verify",
 		strings.NewReader(`{"email":"`+email+`","otpCode":"`+code+`"}`))
 	vreq.Header.Set("Content-Type", "application/json")
 	vw := httptest.NewRecorder()
 	r.ServeHTTP(vw, vreq)
-	return vw.Result().Cookies()[0]
+	cookies := vw.Result().Cookies()
+	if vw.Code != 200 || len(cookies) == 0 {
+		t.Fatalf("verify failed: status=%d body=%s", vw.Code, vw.Body.String())
+	}
+	return cookies[0]
 }
 
 func TestCreateApplication_RejectsUnknownField(t *testing.T) {
@@ -129,5 +143,51 @@ func TestGetMyApplication_DoesNotReturnFullCitizenID(t *testing.T) {
 	}
 	if !strings.Contains(getW.Body.String(), `"citizenId":"7366"`) {
 		t.Fatalf("expected citizenId to carry only the last 4 digits; body=%s", getW.Body.String())
+	}
+}
+
+func TestCheckCitizenIDStatus_RejectsBadChecksum(t *testing.T) {
+	r, fakeMail, _ := newTestRouter(t)
+	cookie := loginAsNewUser(t, r, fakeMail, "cid-status-bad@example.com")
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/citizen-id/status?citizenId=1101700207367", nil)
+	req.AddCookie(cookie)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != 422 {
+		t.Fatalf("status = %d, want 422; body=%s", w.Code, w.Body.String())
+	}
+}
+
+func TestCheckCitizenIDStatus_ExistsFalseWhenUnused(t *testing.T) {
+	r, fakeMail, _ := newTestRouter(t)
+	cookie := loginAsNewUser(t, r, fakeMail, "cid-status-unused@example.com")
+
+	// A distinct valid-checksum ID from validFormJSON()'s "1101700207366", so
+	// this doesn't collide with the other tests that create an application.
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/citizen-id/status?citizenId=1101700207501", nil)
+	req.AddCookie(cookie)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"exists":false`) {
+		t.Fatalf("status=%d body=%s, want 200 exists:false", w.Code, w.Body.String())
+	}
+}
+
+func TestCheckCitizenIDStatus_ExistsTrueAfterCreate(t *testing.T) {
+	r, fakeMail, _ := newTestRouter(t)
+	cookie := loginAsNewUser(t, r, fakeMail, "cid-status-used@example.com")
+
+	createReq := httptest.NewRequest(http.MethodPost, "/api/v1/applications", strings.NewReader(validFormJSON()))
+	createReq.Header.Set("Content-Type", "application/json")
+	createReq.AddCookie(cookie)
+	r.ServeHTTP(httptest.NewRecorder(), createReq)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/citizen-id/status?citizenId=1101700207366", nil)
+	req.AddCookie(cookie)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"exists":true`) || !strings.Contains(w.Body.String(), `"status":"DRAFT"`) {
+		t.Fatalf("status=%d body=%s, want 200 exists:true status:DRAFT", w.Code, w.Body.String())
 	}
 }
