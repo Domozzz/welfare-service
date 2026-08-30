@@ -6,7 +6,7 @@ import (
 	"log"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
+	"gorm.io/gorm"
 
 	"github.com/domozzz/welfare/internal/mailer"
 )
@@ -20,7 +20,7 @@ var retrySchedule = []time.Duration{
 const maxAttempts = 6
 const batchSize = 10
 
-func Run(ctx context.Context, pool *pgxpool.Pool, mail mailer.Mailer, pollInterval time.Duration) {
+func Run(ctx context.Context, db *gorm.DB, mail mailer.Mailer, pollInterval time.Duration) {
 	ticker := time.NewTicker(pollInterval)
 	defer ticker.Stop()
 	for {
@@ -28,7 +28,7 @@ func Run(ctx context.Context, pool *pgxpool.Pool, mail mailer.Mailer, pollInterv
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if err := processBatch(ctx, pool, mail); err != nil {
+			if err := processBatch(ctx, db, mail); err != nil {
 				log.Printf("outbox worker: %v", err)
 			}
 		}
@@ -46,38 +46,35 @@ type outboxRow struct {
 	FirstName     string
 }
 
-func processBatch(ctx context.Context, pool *pgxpool.Pool, mail mailer.Mailer) error {
-	tx, err := pool.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback(ctx)
-
-	rows, err := tx.Query(ctx,
-		`select o.id, o.application_id, o.event_type, o.payload, o.attempts, u.email, a.application_no, coalesce(a.form->>'firstName', '')
-		 from app_private.notification_outbox o
-		 join app_private.applications a on a.id = o.application_id
-		 join app_private.users u on u.id = a.user_id
-		 where o.status = 'PENDING' and o.next_attempt_at <= now()
-		 order by o.next_attempt_at asc
-		 limit $1
-		 for update of o skip locked`,
-		batchSize,
-	)
-	if err != nil {
-		return err
-	}
+func processBatch(ctx context.Context, db *gorm.DB, mail mailer.Mailer) error {
 	var claimed []outboxRow
-	for rows.Next() {
-		var r outboxRow
-		if err := rows.Scan(&r.ID, &r.ApplicationID, &r.EventType, &r.Payload, &r.Attempts, &r.Email, &r.ApplicationNo, &r.FirstName); err != nil {
-			rows.Close()
+
+	err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		rows, err := tx.Raw(
+			`select o.id, o.application_id, o.event_type, o.payload, o.attempts, u.email, a.application_no, coalesce(a.form->>'firstName', '')
+			 from app_private.notification_outbox o
+			 join app_private.applications a on a.id = o.application_id
+			 join app_private.users u on u.id = a.user_id
+			 where o.status = 'PENDING' and o.next_attempt_at <= now()
+			 order by o.next_attempt_at asc
+			 limit ?
+			 for update of o skip locked`,
+			batchSize,
+		).Rows()
+		if err != nil {
 			return err
 		}
-		claimed = append(claimed, r)
-	}
-	rows.Close()
-	if err := tx.Commit(ctx); err != nil {
+		defer rows.Close()
+		for rows.Next() {
+			var r outboxRow
+			if err := rows.Scan(&r.ID, &r.ApplicationID, &r.EventType, &r.Payload, &r.Attempts, &r.Email, &r.ApplicationNo, &r.FirstName); err != nil {
+				return err
+			}
+			claimed = append(claimed, r)
+		}
+		return nil
+	})
+	if err != nil {
 		return err
 	}
 
@@ -105,24 +102,24 @@ func processBatch(ctx context.Context, pool *pgxpool.Pool, mail mailer.Mailer) e
 		sendErr := mail.Send(sendCtx, r.Email, subject, body)
 		cancel()
 		if sendErr == nil {
-			_, _ = pool.Exec(ctx, `update app_private.notification_outbox set status = 'SENT' where id = $1`, r.ID)
+			db.WithContext(ctx).Exec(`update app_private.notification_outbox set status = 'SENT' where id = ?`, r.ID)
 			continue
 		}
 
 		attempts := r.Attempts + 1
 		if attempts >= maxAttempts {
-			_, _ = pool.Exec(ctx,
-				`update app_private.notification_outbox set status = 'FAILED', attempts = $2, last_error = $3 where id = $1`,
-				r.ID, attempts, sendErr.Error(),
+			db.WithContext(ctx).Exec(
+				`update app_private.notification_outbox set status = 'FAILED', attempts = ?, last_error = ? where id = ?`,
+				attempts, sendErr.Error(), r.ID,
 			)
 			continue
 		}
 		delay := retrySchedule[attempts-1]
-		_, _ = pool.Exec(ctx,
+		db.WithContext(ctx).Exec(
 			`update app_private.notification_outbox
-			 set attempts = $2, next_attempt_at = now() + $3, last_error = $4
-			 where id = $1`,
-			r.ID, attempts, delay, sendErr.Error(),
+			 set attempts = ?, next_attempt_at = now() + ?, last_error = ?
+			 where id = ?`,
+			attempts, delay, sendErr.Error(), r.ID,
 		)
 	}
 	return nil

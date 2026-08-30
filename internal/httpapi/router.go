@@ -4,9 +4,9 @@ import (
 	"os"
 
 	"github.com/gin-gonic/gin"
-	"github.com/jackc/pgx/v5/pgxpool"
 	swaggerFiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
+	"gorm.io/gorm"
 
 	"github.com/domozzz/welfare/internal/authotp"
 	"github.com/domozzz/welfare/internal/mailer"
@@ -15,7 +15,7 @@ import (
 )
 
 type Deps struct {
-	Pool          *pgxpool.Pool
+	DB            *gorm.DB
 	OTP           *authotp.Store
 	Sessions      *session.Store
 	Mail          mailer.Mailer

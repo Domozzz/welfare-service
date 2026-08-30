@@ -47,7 +47,7 @@ func TestUploadDocument_RejectsDisallowedMimeType(t *testing.T) {
 }
 
 func TestUploadDocument_AcceptsPDFAndPersistsMetadata(t *testing.T) {
-	r, fakeMail, pool := newTestRouter(t)
+	r, fakeMail, db := newTestRouter(t)
 	cookie := loginAsNewUser(t, r, fakeMail, "doc-goodtype@example.com")
 
 	createReq := httptest.NewRequest(http.MethodPost, "/api/v1/applications", strings.NewReader(validFormJSON()))
@@ -64,7 +64,7 @@ func TestUploadDocument_AcceptsPDFAndPersistsMetadata(t *testing.T) {
 	}
 
 	var count int
-	_ = pool.QueryRow(req.Context(), `select count(*) from app_private.documents`).Scan(&count)
+	_ = db.WithContext(req.Context()).Raw(`select count(*) from app_private.documents`).Row().Scan(&count)
 	if count == 0 {
 		t.Fatal("expected a document row to be persisted")
 	}

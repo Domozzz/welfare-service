@@ -10,7 +10,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
+	"gorm.io/gorm"
 )
 
 var (
@@ -56,27 +56,29 @@ func HashCode(code, pepper string) string {
 }
 
 type Store struct {
-	Pool   *pgxpool.Pool
+	DB     *gorm.DB
 	Pepper string
 }
 
 func (s *Store) CreateChallenge(ctx context.Context, emailNormalized, requesterIP string) (string, string, error) {
+	db := s.DB.WithContext(ctx)
+
 	var lastCreated time.Time
-	err := s.Pool.QueryRow(ctx,
+	err := db.Raw(
 		`select created_at from app_private.email_otp_challenges
-		 where email_normalized = $1 order by created_at desc limit 1`,
+		 where email_normalized = ? order by created_at desc limit 1`,
 		emailNormalized,
-	).Scan(&lastCreated)
+	).Row().Scan(&lastCreated)
 	if err == nil && time.Since(lastCreated) < resendCooldown {
 		return "", "", ErrRateLimited
 	}
 
 	var emailCount int
-	if err := s.Pool.QueryRow(ctx,
+	if err := db.Raw(
 		`select count(*) from app_private.email_otp_challenges
-		 where email_normalized = $1 and created_at > now() - interval '1 hour'`,
+		 where email_normalized = ? and created_at > now() - interval '1 hour'`,
 		emailNormalized,
-	).Scan(&emailCount); err != nil {
+	).Row().Scan(&emailCount); err != nil {
 		return "", "", err
 	}
 	if emailCount >= maxPerEmailHour {
@@ -84,11 +86,11 @@ func (s *Store) CreateChallenge(ctx context.Context, emailNormalized, requesterI
 	}
 
 	var ipCount int
-	if err := s.Pool.QueryRow(ctx,
+	if err := db.Raw(
 		`select count(*) from app_private.email_otp_challenges
-		 where requester_ip = $1 and created_at > now() - interval '1 hour'`,
+		 where requester_ip = ? and created_at > now() - interval '1 hour'`,
 		requesterIP,
-	).Scan(&ipCount); err != nil {
+	).Row().Scan(&ipCount); err != nil {
 		return "", "", err
 	}
 	if ipCount >= maxPerIPHour {
@@ -102,13 +104,13 @@ func (s *Store) CreateChallenge(ctx context.Context, emailNormalized, requesterI
 	hash := HashCode(code, s.Pepper)
 
 	var id string
-	err = s.Pool.QueryRow(ctx,
+	err = db.Raw(
 		`insert into app_private.email_otp_challenges
 		 (email_normalized, code_hash, status, max_attempts, requester_ip, expires_at)
-		 values ($1, $2, 'PENDING', $3, $4, now() + $5)
+		 values (?, ?, 'PENDING', ?, ?, now() + ?)
 		 returning id`,
 		emailNormalized, hash, maxAttempts, requesterIP, codeLifetime,
-	).Scan(&id)
+	).Row().Scan(&id)
 	if err != nil {
 		return "", "", err
 	}
@@ -119,14 +121,15 @@ func (s *Store) CreateChallenge(ctx context.Context, emailNormalized, requesterI
 // rejected delivery, per the global constraint: no session may be created
 // off a challenge whose code the user never received.
 func (s *Store) MarkSendFailed(ctx context.Context, challengeID string) error {
-	_, err := s.Pool.Exec(ctx,
-		`update app_private.email_otp_challenges set status = 'SEND_FAILED' where id = $1`,
+	return s.DB.WithContext(ctx).Exec(
+		`update app_private.email_otp_challenges set status = 'SEND_FAILED' where id = ?`,
 		challengeID,
-	)
-	return err
+	).Error
 }
 
 func (s *Store) VerifyChallenge(ctx context.Context, emailNormalized, code string) (bool, error) {
+	db := s.DB.WithContext(ctx)
+
 	var (
 		id        string
 		codeHash  string
@@ -134,18 +137,18 @@ func (s *Store) VerifyChallenge(ctx context.Context, emailNormalized, code strin
 		maxAtt    int
 		expiresAt time.Time
 	)
-	err := s.Pool.QueryRow(ctx,
+	err := db.Raw(
 		`select id, code_hash, attempts, max_attempts, expires_at
 		 from app_private.email_otp_challenges
-		 where email_normalized = $1 and status = 'PENDING'
+		 where email_normalized = ? and status = 'PENDING'
 		 order by created_at desc limit 1`,
 		emailNormalized,
-	).Scan(&id, &codeHash, &attempts, &maxAtt, &expiresAt)
+	).Row().Scan(&id, &codeHash, &attempts, &maxAtt, &expiresAt)
 	if err != nil {
 		return false, ErrNoChallenge
 	}
 	if time.Now().After(expiresAt) {
-		_, _ = s.Pool.Exec(ctx, `update app_private.email_otp_challenges set status = 'EXPIRED' where id = $1`, id)
+		db.Exec(`update app_private.email_otp_challenges set status = 'EXPIRED' where id = ?`, id)
 		return false, ErrExpired
 	}
 	if attempts >= maxAtt {
@@ -153,10 +156,10 @@ func (s *Store) VerifyChallenge(ctx context.Context, emailNormalized, code strin
 	}
 
 	if HashCode(code, s.Pepper) != codeHash {
-		_, _ = s.Pool.Exec(ctx, `update app_private.email_otp_challenges set attempts = attempts + 1 where id = $1`, id)
+		db.Exec(`update app_private.email_otp_challenges set attempts = attempts + 1 where id = ?`, id)
 		return false, nil
 	}
 
-	_, err = s.Pool.Exec(ctx, `update app_private.email_otp_challenges set status = 'CONSUMED' where id = $1`, id)
+	err = db.Exec(`update app_private.email_otp_challenges set status = 'CONSUMED' where id = ?`, id).Error
 	return true, err
 }

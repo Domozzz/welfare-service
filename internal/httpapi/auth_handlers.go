@@ -125,21 +125,21 @@ func (d Deps) handleOTPVerify(c *gin.Context) {
 		// Also promotes to ADMIN on the spot: the whole point of this
 		// account is to bootstrap admin access without a separate manual
 		// DB step, so it must not depend on one.
-		err = d.Pool.QueryRow(c.Request.Context(),
+		err = d.DB.WithContext(c.Request.Context()).Raw(
 			`insert into app_private.users (email, email_normalized, role)
-			 values ($1, $1, 'ADMIN')
+			 values (?, ?, 'ADMIN')
 			 on conflict (email_normalized) do update set role = 'ADMIN'
 			 returning id, role`,
-			email,
-		).Scan(&userID, &role)
+			email, email,
+		).Row().Scan(&userID, &role)
 	} else {
-		err = d.Pool.QueryRow(c.Request.Context(),
+		err = d.DB.WithContext(c.Request.Context()).Raw(
 			`insert into app_private.users (email, email_normalized)
-			 values ($1, $1)
+			 values (?, ?)
 			 on conflict (email_normalized) do update set email_normalized = excluded.email_normalized
 			 returning id, role`,
-			email,
-		).Scan(&userID, &role)
+			email, email,
+		).Row().Scan(&userID, &role)
 	}
 	if err != nil {
 		c.JSON(500, gin.H{"error": "INTERNAL_ERROR"})
@@ -192,9 +192,9 @@ func (d Deps) handleMe(c *gin.Context) {
 	}
 
 	var status string
-	err := d.Pool.QueryRow(c.Request.Context(),
-		`select status from app_private.applications where user_id = $1`, userID,
-	).Scan(&status)
+	err := d.DB.WithContext(c.Request.Context()).Raw(
+		`select status from app_private.applications where user_id = ?`, userID,
+	).Row().Scan(&status)
 
 	nextAction := "REGISTER"
 	switch {

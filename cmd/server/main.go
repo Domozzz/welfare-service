@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"gorm.io/gorm"
 
 	"github.com/domozzz/welfare/internal/authotp"
 	"github.com/domozzz/welfare/internal/config"
@@ -34,11 +34,15 @@ func main() {
 	}
 
 	ctx := context.Background()
-	pool, err := dbtx.NewPool(ctx, cfg.DatabaseURL)
+	db, err := dbtx.NewDB(ctx, cfg.DatabaseURL)
 	if err != nil {
 		log.Fatalf("db: %v", err)
 	}
-	defer pool.Close()
+	sqlDB, err := db.DB()
+	if err != nil {
+		log.Fatalf("db: %v", err)
+	}
+	defer sqlDB.Close()
 
 	mail, err := mailer.NewSES(cfg.SMTPHost, cfg.SMTPPort, cfg.SMTPUser, cfg.SMTPPass, cfg.SESFromAddress)
 	if err != nil {
@@ -51,9 +55,9 @@ func main() {
 
 	workerCtx, cancelWorker := context.WithCancel(context.Background())
 	defer cancelWorker()
-	go worker.Run(workerCtx, pool, mail, 5*time.Second)
+	go worker.Run(workerCtx, db, mail, 5*time.Second)
 
-	r := buildRouter(cfg, pool, mail, store)
+	r := buildRouter(cfg, db, mail, store)
 
 	log.Printf("listening on :%s", cfg.Port)
 	if err := r.Run(":" + cfg.Port); err != nil {
@@ -63,11 +67,11 @@ func main() {
 
 // buildRouter wires every Deps field the API needs. Split out of main so a
 // test can assert the API surface is actually served.
-func buildRouter(cfg config.Config, pool *pgxpool.Pool, mail mailer.Mailer, store storage.ObjectStore) *gin.Engine {
+func buildRouter(cfg config.Config, db *gorm.DB, mail mailer.Mailer, store storage.ObjectStore) *gin.Engine {
 	return httpapi.NewRouter(httpapi.Deps{
-		Pool:            pool,
-		OTP:             &authotp.Store{Pool: pool, Pepper: cfg.OTPPepper},
-		Sessions:        &session.Store{Pool: pool},
+		DB:              db,
+		OTP:             &authotp.Store{DB: db, Pepper: cfg.OTPPepper},
+		Sessions:        &session.Store{DB: db},
 		Mail:            mail,
 		Store:           store,
 		CookieDomain:    cfg.SessionCookieDomain,

@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"gorm.io/gorm"
 )
 
 var ErrSessionInvalid = errors.New("invalid session")
@@ -25,7 +25,7 @@ type Session struct {
 }
 
 type Store struct {
-	Pool *pgxpool.Pool
+	DB *gorm.DB
 }
 
 func hashToken(token string) string {
@@ -46,11 +46,11 @@ func (s *Store) Create(ctx context.Context, userID, role string, ttl time.Durati
 	if err != nil {
 		return "", err
 	}
-	_, err = s.Pool.Exec(ctx,
+	err = s.DB.WithContext(ctx).Exec(
 		`insert into app_private.sessions (user_id, token_hash, role, expires_at)
-		 values ($1, $2, $3, now() + $4)`,
+		 values (?, ?, ?, now() + ?)`,
 		userID, hashToken(token), role, ttl,
-	)
+	).Error
 	if err != nil {
 		return "", err
 	}
@@ -59,11 +59,11 @@ func (s *Store) Create(ctx context.Context, userID, role string, ttl time.Durati
 
 func (s *Store) Lookup(ctx context.Context, rawToken string) (Session, error) {
 	var sess Session
-	err := s.Pool.QueryRow(ctx,
+	err := s.DB.WithContext(ctx).Raw(
 		`select user_id, role, expires_at from app_private.sessions
-		 where token_hash = $1 and revoked_at is null and expires_at > now()`,
+		 where token_hash = ? and revoked_at is null and expires_at > now()`,
 		hashToken(rawToken),
-	).Scan(&sess.UserID, &sess.Role, &sess.ExpiresAt)
+	).Row().Scan(&sess.UserID, &sess.Role, &sess.ExpiresAt)
 	if err != nil {
 		return Session{}, ErrSessionInvalid
 	}
@@ -71,11 +71,10 @@ func (s *Store) Lookup(ctx context.Context, rawToken string) (Session, error) {
 }
 
 func (s *Store) Revoke(ctx context.Context, rawToken string) error {
-	_, err := s.Pool.Exec(ctx,
-		`update app_private.sessions set revoked_at = now() where token_hash = $1`,
+	return s.DB.WithContext(ctx).Exec(
+		`update app_private.sessions set revoked_at = now() where token_hash = ?`,
 		hashToken(rawToken),
-	)
-	return err
+	).Error
 }
 
 func RequireSession(store *Store) gin.HandlerFunc {

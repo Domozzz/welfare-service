@@ -40,9 +40,9 @@ func (d Deps) handleCheckCitizenIDStatus(c *gin.Context) {
 	// data and must not be discoverable by anyone who merely knows their ID
 	// number.
 	var discard string
-	err := d.Pool.QueryRow(c.Request.Context(),
-		`select status from app_private.applications where citizen_id_hash = $1`, hash,
-	).Scan(&discard)
+	err := d.DB.WithContext(c.Request.Context()).Raw(
+		`select status from app_private.applications where citizen_id_hash = ?`, hash,
+	).Row().Scan(&discard)
 	c.JSON(200, gin.H{"exists": err == nil})
 }
 
@@ -80,22 +80,22 @@ func (d Deps) handleCreateApplication(c *gin.Context) {
 	formToStore.CitizenID = ""
 	formJSON, _ := json.Marshal(formToStore)
 
-	tag, err := d.Pool.Exec(c.Request.Context(),
+	result := d.DB.WithContext(c.Request.Context()).Exec(
 		`insert into app_private.applications
 		 (user_id, citizen_id_hash, citizen_id_last4, form, status)
-		 values ($1, $2, $3, $4, 'DRAFT')
+		 values (?, ?, ?, ?, 'DRAFT')
 		 on conflict (user_id) do nothing`,
 		userID, hash, last4, formJSON,
 	)
-	if err != nil {
-		if isUniqueViolation(err) {
+	if result.Error != nil {
+		if isUniqueViolation(result.Error) {
 			c.JSON(409, gin.H{"error": "DUPLICATE_APPLICATION"})
 			return
 		}
 		c.JSON(500, gin.H{"error": "INTERNAL_ERROR"})
 		return
 	}
-	if tag.RowsAffected() == 0 {
+	if result.RowsAffected == 0 {
 		c.JSON(409, gin.H{"error": "DUPLICATE_APPLICATION"})
 		return
 	}
@@ -132,21 +132,21 @@ func (d Deps) handleUpdateApplication(c *gin.Context) {
 	formToStore.CitizenID = ""
 	formJSON, _ := json.Marshal(formToStore)
 
-	tag, err := d.Pool.Exec(c.Request.Context(),
+	result := d.DB.WithContext(c.Request.Context()).Exec(
 		`update app_private.applications
-		 set citizen_id_hash = $2, citizen_id_last4 = $3, form = $4, updated_at = now()
-		 where user_id = $1 and status = 'DRAFT'`,
-		userID, hash, last4, formJSON,
+		 set citizen_id_hash = ?, citizen_id_last4 = ?, form = ?, updated_at = now()
+		 where user_id = ? and status = 'DRAFT'`,
+		hash, last4, formJSON, userID,
 	)
-	if err != nil {
-		if isUniqueViolation(err) {
+	if result.Error != nil {
+		if isUniqueViolation(result.Error) {
 			c.JSON(409, gin.H{"error": "DUPLICATE_APPLICATION"})
 			return
 		}
 		c.JSON(500, gin.H{"error": "INTERNAL_ERROR"})
 		return
 	}
-	if tag.RowsAffected() == 0 {
+	if result.RowsAffected == 0 {
 		c.JSON(409, gin.H{"error": "INVALID_STATE_TRANSITION"})
 		return
 	}
@@ -171,11 +171,11 @@ func (d Deps) handleGetMyApplication(c *gin.Context) {
 		screeningResult *string
 		citizenIDLast4  string
 	)
-	err := d.Pool.QueryRow(c.Request.Context(),
+	err := d.DB.WithContext(c.Request.Context()).Raw(
 		`select status, application_no, form, version, screening_result, citizen_id_last4
-		 from app_private.applications where user_id = $1`,
+		 from app_private.applications where user_id = ?`,
 		userID,
-	).Scan(&status, &applicationNo, &formJSON, &version, &screeningResult, &citizenIDLast4)
+	).Row().Scan(&status, &applicationNo, &formJSON, &version, &screeningResult, &citizenIDLast4)
 	if err != nil {
 		c.JSON(404, gin.H{"error": "NOT_FOUND"})
 		return
@@ -206,9 +206,9 @@ func (d Deps) handleSubmitApplication(c *gin.Context) {
 	userID := c.GetString("userID")
 	var formJSON []byte
 	var status string
-	err := d.Pool.QueryRow(c.Request.Context(),
-		`select form, status from app_private.applications where user_id = $1`, userID,
-	).Scan(&formJSON, &status)
+	err := d.DB.WithContext(c.Request.Context()).Raw(
+		`select form, status from app_private.applications where user_id = ?`, userID,
+	).Row().Scan(&formJSON, &status)
 	if err != nil {
 		c.JSON(404, gin.H{"error": "NOT_FOUND"})
 		return
@@ -231,12 +231,12 @@ func (d Deps) handleSubmitApplication(c *gin.Context) {
 	}
 
 	var docCount int
-	_ = d.Pool.QueryRow(c.Request.Context(),
+	_ = d.DB.WithContext(c.Request.Context()).Raw(
 		`select count(distinct document_type) from app_private.documents d
 		 join app_private.applications a on a.id = d.application_id
-		 where a.user_id = $1 and d.document_type in ('ID_CARD_COPY','INCOME_EVIDENCE')`,
+		 where a.user_id = ? and d.document_type in ('ID_CARD_COPY','INCOME_EVIDENCE')`,
 		userID,
-	).Scan(&docCount)
+	).Row().Scan(&docCount)
 	if docCount < 2 {
 		c.JSON(422, gin.H{"error": "MISSING_REQUIRED_DOCUMENTS"})
 		return
@@ -246,15 +246,15 @@ func (d Deps) handleSubmitApplication(c *gin.Context) {
 	failedJSON, _ := json.Marshal(failedRules)
 	applicationNo := generateApplicationNo()
 
-	tag, err := d.Pool.Exec(c.Request.Context(),
+	execResult := d.DB.WithContext(c.Request.Context()).Exec(
 		`update app_private.applications
-		 set status = 'PENDING_REVIEW', screening_result = $2, failed_rules = $3,
-		     rule_set_version = $4, application_no = $5, submitted_at = now(),
+		 set status = 'PENDING_REVIEW', screening_result = ?, failed_rules = ?,
+		     rule_set_version = ?, application_no = ?, submitted_at = now(),
 		     version = version + 1, updated_at = now()
-		 where user_id = $1 and status = 'DRAFT'`,
-		userID, result, failedJSON, application.RuleSetVersion, applicationNo,
+		 where user_id = ? and status = 'DRAFT'`,
+		result, failedJSON, application.RuleSetVersion, applicationNo, userID,
 	)
-	if err != nil || tag.RowsAffected() == 0 {
+	if execResult.Error != nil || execResult.RowsAffected == 0 {
 		c.JSON(409, gin.H{"error": "INVALID_STATE_TRANSITION"})
 		return
 	}
@@ -271,6 +271,10 @@ func generateApplicationNo() string {
 	return fmt.Sprintf("WF%d%02X%02X%02X%02X", time.Now().Year(), buf[0], buf[1], buf[2], buf[3])
 }
 
+// containsPGCode still checks for the underlying *pgconn.PgError: GORM's
+// postgres driver runs on pgx under the hood and passes its errors through
+// unchanged (TranslateError is left off in dbtx.NewDB), so errors.As keeps
+// working exactly like it did against pgxpool.
 func containsPGCode(err error, code string) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.Code == code

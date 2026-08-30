@@ -37,9 +37,9 @@ func (d Deps) handleUploadDocument(c *gin.Context) {
 	userID := c.GetString("userID")
 
 	var appID, status string
-	err := d.Pool.QueryRow(c.Request.Context(),
-		`select id, status from app_private.applications where user_id = $1`, userID,
-	).Scan(&appID, &status)
+	err := d.DB.WithContext(c.Request.Context()).Raw(
+		`select id, status from app_private.applications where user_id = ?`, userID,
+	).Row().Scan(&appID, &status)
 	if err != nil {
 		c.JSON(404, gin.H{"error": "NOT_FOUND"})
 		return
@@ -56,9 +56,9 @@ func (d Deps) handleUploadDocument(c *gin.Context) {
 	}
 
 	var existingCount int
-	_ = d.Pool.QueryRow(c.Request.Context(),
-		`select count(*) from app_private.documents where application_id = $1`, appID,
-	).Scan(&existingCount)
+	_ = d.DB.WithContext(c.Request.Context()).Raw(
+		`select count(*) from app_private.documents where application_id = ?`, appID,
+	).Row().Scan(&existingCount)
 	if existingCount >= 5 {
 		c.JSON(422, gin.H{"error": "TOO_MANY_DOCUMENTS"})
 		return
@@ -102,13 +102,13 @@ func (d Deps) handleUploadDocument(c *gin.Context) {
 	}
 
 	var documentID string
-	err = d.Pool.QueryRow(c.Request.Context(),
+	err = d.DB.WithContext(c.Request.Context()).Raw(
 		`insert into app_private.documents
 		 (application_id, document_type, object_key, file_hash, size_bytes, mime_type)
-		 values ($1, $2, $3, $4, $5, $6)
+		 values (?, ?, ?, ?, ?, ?)
 		 returning id`,
 		appID, docType, objectKey, fileHash, len(buf), contentType,
-	).Scan(&documentID)
+	).Row().Scan(&documentID)
 	if err != nil {
 		_ = d.Store.Delete(c.Request.Context(), objectKey)
 		if singlePerType[docType] && isUniqueViolation(err) {
@@ -136,12 +136,12 @@ func (d Deps) handleDeleteDocument(c *gin.Context) {
 	documentID := c.Param("documentId")
 
 	var objectKey, status string
-	err := d.Pool.QueryRow(c.Request.Context(),
+	err := d.DB.WithContext(c.Request.Context()).Raw(
 		`select doc.object_key, a.status from app_private.documents doc
 		 join app_private.applications a on a.id = doc.application_id
-		 where doc.id = $1 and a.user_id = $2`,
+		 where doc.id = ? and a.user_id = ?`,
 		documentID, userID,
-	).Scan(&objectKey, &status)
+	).Row().Scan(&objectKey, &status)
 	if err != nil {
 		c.JSON(404, gin.H{"error": "NOT_FOUND"})
 		return
@@ -151,7 +151,7 @@ func (d Deps) handleDeleteDocument(c *gin.Context) {
 		return
 	}
 
-	_, _ = d.Pool.Exec(c.Request.Context(), `delete from app_private.documents where id = $1`, documentID)
+	d.DB.WithContext(c.Request.Context()).Exec(`delete from app_private.documents where id = ?`, documentID)
 	_ = d.Store.Delete(c.Request.Context(), objectKey)
 	c.JSON(200, gin.H{"message": "ลบเอกสารแล้ว"})
 }
