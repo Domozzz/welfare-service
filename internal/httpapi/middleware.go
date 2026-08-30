@@ -3,7 +3,10 @@ package httpapi
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
@@ -25,6 +28,17 @@ func LimitBodyN(maxBytes int64) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBytes)
 		c.Next()
+	}
+}
+
+// RedactingLogger is a Gin middleware that replaces gin.Logger()/gin.Default()
+// to avoid leaking request/response bodies (e.g. OTP codes) into logs. It
+// only logs method, path, status, and latency.
+func RedactingLogger(out io.Writer) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		start := time.Now()
+		c.Next()
+		fmt.Fprintf(out, "%s %s %d %s\n", c.Request.Method, c.Request.URL.Path, c.Writer.Status(), time.Since(start))
 	}
 }
 

@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"os"
+
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -21,7 +23,9 @@ type Deps struct {
 }
 
 func NewRouter(d Deps) *gin.Engine {
-	r := gin.Default()
+	r := gin.New()
+	r.Use(gin.Recovery())
+	r.Use(RedactingLogger(os.Stdout))
 	r.MaxMultipartMemory = 10 << 20 // 10 MiB, matches per-file limit
 	// Global 1 MiB cap for JSON endpoints; the document-upload route below
 	// overrides it with LimitBodyN(11<<20) since it needs to accept ~10 MiB
