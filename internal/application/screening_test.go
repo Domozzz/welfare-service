@@ -45,6 +45,19 @@ func TestScreen_FailsWhenHasCreditCard(t *testing.T) {
 	}
 }
 
+// PRIVATE_EMPLOYEE is a valid disqualifyingStatuses entry (see model.go) that
+// exists purely so private-sector applicants have an honest option instead
+// of guessing "NONE" applies to them — it must never actually disqualify.
+func TestScreen_PrivateEmployeeDoesNotExclude(t *testing.T) {
+	f := validForm()
+	f.DisqualifyingStatuses = []string{"PRIVATE_EMPLOYEE"}
+	cutoff := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	result, failed := Screen(f, cutoff)
+	if result != "PASS" || contains(failed, "EXCLUDED_STATUS") {
+		t.Fatalf("result=%s failed=%v, want PASS without EXCLUDED_STATUS", result, failed)
+	}
+}
+
 func TestScreen_LandLimitDependsOnFarmerStatus(t *testing.T) {
 	f := validForm()
 	f.IsRegisteredFarmer = false

@@ -15,10 +15,14 @@ var ProvinceCodes = []string{ // 77 provinces; abbreviated here, full list from 
 	"99",
 }
 
+// PRIVATE_EMPLOYEE is deliberately not in excludedStatuses (screening.go):
+// it exists only so private-sector applicants have an honest option to pick
+// instead of guessing that "NONE" applies to them. It carries no screening
+// consequence of its own.
 var DisqualifyingStatuses = []string{
 	"MONK_OR_CLERGY", "PRISONER", "STATE_WELFARE_RESIDENT", "STUDENT",
 	"GOVERNMENT_OFFICER", "GOVERNMENT_EMPLOYEE", "PENSIONER",
-	"POLITICAL_OFFICER", "MP_OR_SENATOR", "NONE",
+	"POLITICAL_OFFICER", "MP_OR_SENATOR", "PRIVATE_EMPLOYEE", "NONE",
 }
 
 var GovernmentCompensationStatuses = []string{

@@ -83,6 +83,16 @@ func TestValidate_GovernmentCompensationRequiredWhenApplicable(t *testing.T) {
 	}
 }
 
+func TestValidate_PrivateEmployeeIsValidAndNeedsNoCompensationField(t *testing.T) {
+	f := validForm()
+	f.DisqualifyingStatuses = []string{"PRIVATE_EMPLOYEE"}
+	f.AnnualGovernmentCompensation = ""
+	errs := Validate(f)
+	if hasFieldError(errs, "disqualifyingStatuses") || hasFieldError(errs, "annualGovernmentCompensation") {
+		t.Fatalf("expected no errors for a private employee, got %+v", errs)
+	}
+}
+
 func TestValidate_MustCertifyAndConsent(t *testing.T) {
 	f := validForm()
 	f.InformationCertified = false
