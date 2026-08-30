@@ -46,7 +46,7 @@ type FakeMail struct {
 }
 
 type Fake struct {
-	Sent    []FakeMail
+	Sent     []FakeMail
 	FailNext bool
 }
 

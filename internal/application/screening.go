@@ -9,16 +9,16 @@ import (
 const RuleSetVersion = "WELFARE_RULESET_2569_V1"
 
 const (
-	maxAnnualIncome           = 100000
-	maxAnnualPaymentToOthers  = 100000
-	maxFinancialAssetsTotal   = 100000
-	maxTotalCreditLimit       = 100000
-	maxAnnualLifeInsurance    = 12000
-	maxCondominiumAreaSqm     = 35
-	maxResidentialLandSqWa    = 25
-	maxTotalLandRaiFarmer     = 10
-	maxTotalLandRaiNonFarmer  = 1
-	minAgeYears               = 18
+	maxAnnualIncome          = 100000
+	maxAnnualPaymentToOthers = 100000
+	maxFinancialAssetsTotal  = 100000
+	maxTotalCreditLimit      = 100000
+	maxAnnualLifeInsurance   = 12000
+	maxCondominiumAreaSqm    = 35
+	maxResidentialLandSqWa   = 25
+	maxTotalLandRaiFarmer    = 10
+	maxTotalLandRaiNonFarmer = 1
+	minAgeYears              = 18
 )
 
 func decimalOf(n json.Number) float64 {

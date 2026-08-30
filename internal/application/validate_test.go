@@ -7,19 +7,19 @@ import (
 
 func validForm() ApplicationForm {
 	return ApplicationForm{
-		CitizenID:    "1101700207366",
-		Title:        "นาย",
-		FirstName:    "สมชาย",
-		LastName:     "ใจดี",
-		BirthDate:    "1990-01-01",
-		Phone:        "0812345678",
-		Address:      "123 หมู่ 1",
-		ProvinceCode: "10",
+		CitizenID:     "1101700207366",
+		Title:         "นาย",
+		FirstName:     "สมชาย",
+		LastName:      "ใจดี",
+		BirthDate:     "1990-01-01",
+		Phone:         "0812345678",
+		Address:       "123 หมู่ 1",
+		ProvinceCode:  "10",
 		IsThaiCitizen: true,
 
-		DisqualifyingStatuses: []string{"NONE"},
-		IsCompanyRelatedPerson: false,
-		HasSecuritiesOrBonds:   false,
+		DisqualifyingStatuses:   []string{"NONE"},
+		IsCompanyRelatedPerson:  false,
+		HasSecuritiesOrBonds:    false,
 		IsClaimedAsTaxDependent: false,
 
 		AnnualIncome:               json.Number("50000"),

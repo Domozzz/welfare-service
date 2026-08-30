@@ -105,3 +105,29 @@ func validFormJSON() string {
 		"informationCertified":true,"privacyConsentAccepted":true
 	}`
 }
+
+// The full citizen ID must never be stored or served back; only the last 4.
+func TestGetMyApplication_DoesNotReturnFullCitizenID(t *testing.T) {
+	r, fakeMail, _ := newTestRouter(t)
+	cookie := loginAsNewUser(t, r, fakeMail, "cid-redact@example.com")
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/applications", strings.NewReader(validFormJSON()))
+	req.Header.Set("Content-Type", "application/json")
+	req.AddCookie(cookie)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != 200 {
+		t.Fatalf("create status = %d, body=%s", w.Code, w.Body.String())
+	}
+
+	getReq := httptest.NewRequest(http.MethodGet, "/api/v1/applications/me", nil)
+	getReq.AddCookie(cookie)
+	getW := httptest.NewRecorder()
+	r.ServeHTTP(getW, getReq)
+	if strings.Contains(getW.Body.String(), "1101700207366") {
+		t.Fatalf("response leaks the full citizen ID: %s", getW.Body.String())
+	}
+	if !strings.Contains(getW.Body.String(), `"citizenId":"7366"`) {
+		t.Fatalf("expected citizenId to carry only the last 4 digits; body=%s", getW.Body.String())
+	}
+}

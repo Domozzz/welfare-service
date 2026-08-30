@@ -14,10 +14,10 @@ import (
 )
 
 var (
-	ErrRateLimited      = errors.New("otp rate limited")
-	ErrNoChallenge      = errors.New("no pending otp challenge")
-	ErrExpired          = errors.New("otp challenge expired")
-	ErrTooManyAttempts  = errors.New("too many otp attempts")
+	ErrRateLimited     = errors.New("otp rate limited")
+	ErrNoChallenge     = errors.New("no pending otp challenge")
+	ErrExpired         = errors.New("otp challenge expired")
+	ErrTooManyAttempts = errors.New("too many otp attempts")
 )
 
 const (

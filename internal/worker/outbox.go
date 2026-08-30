@@ -15,7 +15,9 @@ var retrySchedule = []time.Duration{
 	1 * time.Minute, 5 * time.Minute, 30 * time.Minute, 2 * time.Hour, 6 * time.Hour,
 }
 
-const maxAttempts = 5
+// maxAttempts is 6 so all five retrySchedule backoffs are actually used:
+// attempts 1-5 reschedule, attempt 6 fails permanently.
+const maxAttempts = 6
 const batchSize = 10
 
 func Run(ctx context.Context, pool *pgxpool.Pool, mail mailer.Mailer, pollInterval time.Duration) {
@@ -85,7 +87,11 @@ func processBatch(ctx context.Context, pool *pgxpool.Pool, mail mailer.Mailer) e
 		subject := "ใบสมัครของท่านได้รับการอนุมัติ"
 		body := fmt.Sprintf("เรียนคุณ %s\nใบสมัครหมายเลข %s ได้รับการอนุมัติแล้ว", r.FirstName, appNo)
 
-		sendErr := mail.Send(ctx, r.Email, subject, body)
+		// Bound each send: the claiming tx is already committed, so a call
+		// slower than the poll interval would be re-claimed and re-sent.
+		sendCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		sendErr := mail.Send(sendCtx, r.Email, subject, body)
+		cancel()
 		if sendErr == nil {
 			_, _ = pool.Exec(ctx, `update app_private.notification_outbox set status = 'SENT' where id = $1`, r.ID)
 			continue

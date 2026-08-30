@@ -20,6 +20,9 @@ type Deps struct {
 	Store        storage.ObjectStore
 	CookieDomain string
 	OTPPepper    string
+	// CitizenIDPepper is deliberately distinct from OTPPepper: rotating the
+	// OTP pepper must not invalidate every stored citizen_id_hash.
+	CitizenIDPepper string
 }
 
 func NewRouter(d Deps) *gin.Engine {
@@ -27,31 +30,31 @@ func NewRouter(d Deps) *gin.Engine {
 	r.Use(gin.Recovery())
 	r.Use(RedactingLogger(os.Stdout))
 	r.MaxMultipartMemory = 10 << 20 // 10 MiB, matches per-file limit
-	// Global 1 MiB cap for JSON endpoints; the document-upload route below
-	// overrides it with LimitBodyN(11<<20) since it needs to accept ~10 MiB
-	// files plus multipart overhead.
-	r.Use(LimitBody)
-	r.Use(func(c *gin.Context) {
-		c.Set("otpPepper", d.OTPPepper)
-		c.Next()
-	})
 
+	r.GET("/healthz", func(c *gin.Context) { c.JSON(200, gin.H{"status": "ok"}) })
+
+	// LimitBody (1 MiB) is applied per-group rather than via r.Use: nesting
+	// http.MaxBytesReader cannot *raise* a limit, so a global 1 MiB wrapper
+	// would silently defeat the upload route's LimitBodyN(11<<20).
 	v1 := r.Group("/api/v1")
 	{
-		v1.POST("/auth/email-otp/request", d.handleOTPRequest)
-		v1.POST("/auth/email-otp/verify", d.handleOTPVerify)
-		v1.POST("/auth/logout", session.RequireSession(d.Sessions), d.handleLogout)
-		v1.GET("/me", session.RequireSession(d.Sessions), d.handleMe)
+		auth := v1.Group("", LimitBody)
+		auth.POST("/auth/email-otp/request", d.handleOTPRequest)
+		auth.POST("/auth/email-otp/verify", d.handleOTPVerify)
+		auth.POST("/auth/logout", session.RequireSession(d.Sessions), d.handleLogout)
+		auth.GET("/me", session.RequireSession(d.Sessions), d.handleMe)
 
 		user := v1.Group("", session.RequireSession(d.Sessions), session.RequireRole("USER"))
-		user.POST("/applications", d.handleCreateApplication)
-		user.PUT("/applications/me", d.handleUpdateApplication)
-		user.GET("/applications/me", d.handleGetMyApplication)
+		// Everything except the upload route gets the 1 MiB JSON cap.
+		userJSON := user.Group("", LimitBody)
+		userJSON.POST("/applications", d.handleCreateApplication)
+		userJSON.PUT("/applications/me", d.handleUpdateApplication)
+		userJSON.GET("/applications/me", d.handleGetMyApplication)
+		userJSON.DELETE("/applications/me/documents/:documentId", d.handleDeleteDocument)
+		userJSON.POST("/applications/me/submit", d.handleSubmitApplication)
 		user.POST("/applications/me/documents", LimitBodyN(11<<20), d.handleUploadDocument)
-		user.DELETE("/applications/me/documents/:documentId", d.handleDeleteDocument)
-		user.POST("/applications/me/submit", d.handleSubmitApplication)
 
-		admin := v1.Group("/admin", session.RequireSession(d.Sessions), session.RequireRole("ADMIN"))
+		admin := v1.Group("/admin", LimitBody, session.RequireSession(d.Sessions), session.RequireRole("ADMIN"))
 		admin.GET("/dashboard/summary", d.handleAdminSummary)
 		admin.GET("/applications", d.handleAdminListApplications)
 		admin.GET("/applications/:id", d.handleAdminGetApplication)

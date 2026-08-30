@@ -97,7 +97,7 @@ func (d Deps) handleUploadDocument(c *gin.Context) {
 	)
 	if err != nil {
 		_ = d.Store.Delete(c.Request.Context(), objectKey)
-		if singlePerType[docType] {
+		if singlePerType[docType] && isUniqueViolation(err) {
 			c.JSON(409, gin.H{"error": "DOCUMENT_TYPE_ALREADY_UPLOADED"})
 			return
 		}

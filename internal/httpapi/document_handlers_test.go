@@ -69,3 +69,24 @@ func TestUploadDocument_AcceptsPDFAndPersistsMetadata(t *testing.T) {
 		t.Fatal("expected a document row to be persisted")
 	}
 }
+
+// Regression guard: the upload route's LimitBodyN(11<<20) must actually take
+// effect. Before the fix a global 1 MiB LimitBody truncated this body.
+func TestUploadDocument_AcceptsBodyOverOneMiB(t *testing.T) {
+	r, fakeMail, _ := newTestRouter(t)
+	cookie := loginAsNewUser(t, r, fakeMail, "doc-bigbody@example.com")
+
+	createReq := httptest.NewRequest(http.MethodPost, "/api/v1/applications", strings.NewReader(validFormJSON()))
+	createReq.Header.Set("Content-Type", "application/json")
+	createReq.AddCookie(cookie)
+	r.ServeHTTP(httptest.NewRecorder(), createReq)
+
+	content := bytes.Repeat([]byte("a"), 3<<20) // 3 MiB: over the 1 MiB JSON cap, under 10 MiB
+	req, _ := multipartDocRequest(t, "file", "id.pdf", "application/pdf", content, "ID_CARD_COPY")
+	req.AddCookie(cookie)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != 200 {
+		t.Fatalf("status = %d, want 200 for a 3 MiB upload; body=%s", w.Code, w.Body.String())
+	}
+}

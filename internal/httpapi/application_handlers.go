@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -32,9 +33,12 @@ func (d Deps) handleCreateApplication(c *gin.Context) {
 
 	userID := c.GetString("userID")
 	normalizedID := citizenid.Normalize(form.CitizenID)
-	hash := citizenid.Hash(normalizedID, c.MustGet("otpPepper").(string))
+	hash := citizenid.Hash(normalizedID, d.CitizenIDPepper)
 	last4 := citizenid.Last4(normalizedID)
-	formJSON, _ := json.Marshal(form)
+	// Never persist the full citizen ID: only the hash and last 4 digits.
+	formToStore := form
+	formToStore.CitizenID = ""
+	formJSON, _ := json.Marshal(formToStore)
 
 	tag, err := d.Pool.Exec(c.Request.Context(),
 		`insert into app_private.applications
@@ -70,9 +74,12 @@ func (d Deps) handleUpdateApplication(c *gin.Context) {
 
 	userID := c.GetString("userID")
 	normalizedID := citizenid.Normalize(form.CitizenID)
-	hash := citizenid.Hash(normalizedID, c.MustGet("otpPepper").(string))
+	hash := citizenid.Hash(normalizedID, d.CitizenIDPepper)
 	last4 := citizenid.Last4(normalizedID)
-	formJSON, _ := json.Marshal(form)
+	// Never persist the full citizen ID: only the hash and last 4 digits.
+	formToStore := form
+	formToStore.CitizenID = ""
+	formJSON, _ := json.Marshal(formToStore)
 
 	tag, err := d.Pool.Exec(c.Request.Context(),
 		`update app_private.applications
@@ -81,6 +88,10 @@ func (d Deps) handleUpdateApplication(c *gin.Context) {
 		userID, hash, last4, formJSON,
 	)
 	if err != nil {
+		if isUniqueViolation(err) {
+			c.JSON(409, gin.H{"error": "DUPLICATE_APPLICATION"})
+			return
+		}
 		c.JSON(500, gin.H{"error": "INTERNAL_ERROR"})
 		return
 	}
@@ -99,18 +110,21 @@ func (d Deps) handleGetMyApplication(c *gin.Context) {
 		formJSON        []byte
 		version         int
 		screeningResult *string
+		citizenIDLast4  string
 	)
 	err := d.Pool.QueryRow(c.Request.Context(),
-		`select status, application_no, form, version, screening_result
+		`select status, application_no, form, version, screening_result, citizen_id_last4
 		 from app_private.applications where user_id = $1`,
 		userID,
-	).Scan(&status, &applicationNo, &formJSON, &version, &screeningResult)
+	).Scan(&status, &applicationNo, &formJSON, &version, &screeningResult, &citizenIDLast4)
 	if err != nil {
 		c.JSON(404, gin.H{"error": "NOT_FOUND"})
 		return
 	}
 	var form application.ApplicationForm
 	_ = json.Unmarshal(formJSON, &form)
+	// The stored form has no citizen ID; surface only the last 4 digits.
+	form.CitizenID = citizenIDLast4
 	c.JSON(200, gin.H{
 		"status":          status,
 		"applicationNo":   applicationNo,
@@ -138,7 +152,12 @@ func (d Deps) handleSubmitApplication(c *gin.Context) {
 
 	var form application.ApplicationForm
 	_ = json.Unmarshal(formJSON, &form)
-	if errs := application.Validate(form); len(errs) > 0 {
+	// The full citizen ID is deliberately not persisted (hash + last4 only),
+	// so it cannot be re-validated here; it was validated on create/update.
+	errs := slices.DeleteFunc(application.Validate(form), func(e application.FieldError) bool {
+		return e.Field == "citizenId"
+	})
+	if len(errs) > 0 {
 		fieldErrorsResponse(c, errs)
 		return
 	}

@@ -28,37 +28,37 @@ var GovernmentCompensationStatuses = []string{
 var VehicleDeclarations = []string{"NO_VEHICLE", "ALLOWED_VEHICLE_ONLY", "DISALLOWED_OR_OVER_LIMIT"}
 
 type ApplicationForm struct {
-	CitizenID    string `json:"citizenId"`
-	Title        string `json:"title"`
-	FirstName    string `json:"firstName"`
-	LastName     string `json:"lastName"`
-	BirthDate    string `json:"birthDate"`
-	Phone        string `json:"phone"`
-	Address      string `json:"address"`
-	ProvinceCode string `json:"provinceCode"`
-	IsThaiCitizen bool  `json:"isThaiCitizen"`
+	CitizenID     string `json:"citizenId"`
+	Title         string `json:"title"`
+	FirstName     string `json:"firstName"`
+	LastName      string `json:"lastName"`
+	BirthDate     string `json:"birthDate"`
+	Phone         string `json:"phone"`
+	Address       string `json:"address"`
+	ProvinceCode  string `json:"provinceCode"`
+	IsThaiCitizen bool   `json:"isThaiCitizen"`
 
-	DisqualifyingStatuses         []string    `json:"disqualifyingStatuses"`
-	AnnualGovernmentCompensation  json.Number `json:"annualGovernmentCompensation,omitempty"`
-	IsCompanyRelatedPerson        bool        `json:"isCompanyRelatedPerson"`
-	HasSecuritiesOrBonds          bool        `json:"hasSecuritiesOrBonds"`
-	IsClaimedAsTaxDependent       bool        `json:"isClaimedAsTaxDependent"`
+	DisqualifyingStatuses        []string    `json:"disqualifyingStatuses"`
+	AnnualGovernmentCompensation json.Number `json:"annualGovernmentCompensation,omitempty"`
+	IsCompanyRelatedPerson       bool        `json:"isCompanyRelatedPerson"`
+	HasSecuritiesOrBonds         bool        `json:"hasSecuritiesOrBonds"`
+	IsClaimedAsTaxDependent      bool        `json:"isClaimedAsTaxDependent"`
 
-	AnnualIncome              json.Number `json:"annualIncome"`
-	AnnualPaymentToOthers     json.Number `json:"annualPaymentToOthers"`
-	FinancialAssetsTotal      json.Number `json:"financialAssetsTotal"`
-	TotalCreditLimit          json.Number `json:"totalCreditLimit"`
+	AnnualIncome               json.Number `json:"annualIncome"`
+	AnnualPaymentToOthers      json.Number `json:"annualPaymentToOthers"`
+	FinancialAssetsTotal       json.Number `json:"financialAssetsTotal"`
+	TotalCreditLimit           json.Number `json:"totalCreditLimit"`
 	AnnualLifeInsurancePremium json.Number `json:"annualLifeInsurancePremium"`
-	HasCreditCard             bool        `json:"hasCreditCard"`
+	HasCreditCard              bool        `json:"hasCreditCard"`
 
-	IsRegisteredFarmer       bool        `json:"isRegisteredFarmer"`
-	CondominiumAreaSqm       json.Number `json:"condominiumAreaSqm"`
-	ResidentialLandAreaSqWa  json.Number `json:"residentialLandAreaSqWa"`
-	TotalLandAreaRai         json.Number `json:"totalLandAreaRai"`
-	VehicleDeclaration       string      `json:"vehicleDeclaration"`
+	IsRegisteredFarmer      bool        `json:"isRegisteredFarmer"`
+	CondominiumAreaSqm      json.Number `json:"condominiumAreaSqm"`
+	ResidentialLandAreaSqWa json.Number `json:"residentialLandAreaSqWa"`
+	TotalLandAreaRai        json.Number `json:"totalLandAreaRai"`
+	VehicleDeclaration      string      `json:"vehicleDeclaration"`
 
-	InformationCertified     bool `json:"informationCertified"`
-	PrivacyConsentAccepted   bool `json:"privacyConsentAccepted"`
+	InformationCertified   bool `json:"informationCertified"`
+	PrivacyConsentAccepted bool `json:"privacyConsentAccepted"`
 }
 
 type FieldError struct {

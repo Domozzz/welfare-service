@@ -71,13 +71,14 @@ func (d Deps) handleAdminGetApplication(c *gin.Context) {
 		screeningResult *string
 		failedRulesJSON []byte
 		email           string
+		citizenIDLast4  string
 	)
 	err := d.Pool.QueryRow(c.Request.Context(),
-		`select a.form, a.status, a.version, a.screening_result, a.failed_rules, u.email
+		`select a.form, a.status, a.version, a.screening_result, a.failed_rules, u.email, a.citizen_id_last4
 		 from app_private.applications a join app_private.users u on u.id = a.user_id
 		 where a.id = $1`,
 		id,
-	).Scan(&formJSON, &status, &version, &screeningResult, &failedRulesJSON, &email)
+	).Scan(&formJSON, &status, &version, &screeningResult, &failedRulesJSON, &email, &citizenIDLast4)
 	if err != nil {
 		c.JSON(404, gin.H{"error": "NOT_FOUND"})
 		return
@@ -85,6 +86,8 @@ func (d Deps) handleAdminGetApplication(c *gin.Context) {
 
 	var form application.ApplicationForm
 	_ = json.Unmarshal(formJSON, &form)
+	// The stored form has no citizen ID; surface only the last 4 digits.
+	form.CitizenID = citizenIDLast4
 	var failedRules []string
 	_ = json.Unmarshal(failedRulesJSON, &failedRules)
 

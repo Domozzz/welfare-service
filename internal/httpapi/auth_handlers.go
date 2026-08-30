@@ -17,10 +17,13 @@ func normalizeEmail(raw string) (string, bool) {
 	if len(e) == 0 || len(e) > 254 {
 		return "", false
 	}
-	if _, err := mail.ParseAddress(e); err != nil {
+	parsed, err := mail.ParseAddress(e)
+	if err != nil {
 		return "", false
 	}
-	return e, true
+	// Return the parsed address, not the raw input: "Foo <a@b.com>" must not
+	// become a second identity for the same mailbox.
+	return strings.ToLower(strings.TrimSpace(parsed.Address)), true
 }
 
 type otpRequestBody struct {

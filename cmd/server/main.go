@@ -6,10 +6,15 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/domozzz/welfare/internal/authotp"
 	"github.com/domozzz/welfare/internal/config"
 	"github.com/domozzz/welfare/internal/dbtx"
+	"github.com/domozzz/welfare/internal/httpapi"
 	"github.com/domozzz/welfare/internal/mailer"
+	"github.com/domozzz/welfare/internal/session"
+	"github.com/domozzz/welfare/internal/storage"
 	"github.com/domozzz/welfare/internal/worker"
 )
 
@@ -30,17 +35,34 @@ func main() {
 	if err != nil {
 		log.Fatalf("mailer: %v", err)
 	}
+	store, err := storage.NewS3(cfg.S3Region, cfg.S3Bucket)
+	if err != nil {
+		log.Fatalf("storage: %v", err)
+	}
+
 	workerCtx, cancelWorker := context.WithCancel(context.Background())
 	defer cancelWorker()
 	go worker.Run(workerCtx, pool, mail, 5*time.Second)
 
-	r := gin.Default()
-	r.GET("/healthz", func(c *gin.Context) {
-		c.JSON(200, gin.H{"status": "ok"})
-	})
+	r := buildRouter(cfg, pool, mail, store)
 
 	log.Printf("listening on :%s", cfg.Port)
 	if err := r.Run(":" + cfg.Port); err != nil {
 		log.Fatalf("server: %v", err)
 	}
+}
+
+// buildRouter wires every Deps field the API needs. Split out of main so a
+// test can assert the API surface is actually served.
+func buildRouter(cfg config.Config, pool *pgxpool.Pool, mail mailer.Mailer, store storage.ObjectStore) *gin.Engine {
+	return httpapi.NewRouter(httpapi.Deps{
+		Pool:            pool,
+		OTP:             &authotp.Store{Pool: pool, Pepper: cfg.OTPPepper},
+		Sessions:        &session.Store{Pool: pool},
+		Mail:            mail,
+		Store:           store,
+		CookieDomain:    cfg.SessionCookieDomain,
+		OTPPepper:       cfg.OTPPepper,
+		CitizenIDPepper: cfg.CitizenIDPepper,
+	})
 }

@@ -8,6 +8,7 @@ import (
 type Config struct {
 	DatabaseURL         string
 	OTPPepper           string
+	CitizenIDPepper     string
 	SessionCookieDomain string
 	SESRegion           string
 	S3Bucket            string
@@ -19,6 +20,7 @@ func Load() (Config, error) {
 	cfg := Config{
 		DatabaseURL:         os.Getenv("DATABASE_URL"),
 		OTPPepper:           os.Getenv("OTP_PEPPER"),
+		CitizenIDPepper:     os.Getenv("CITIZEN_ID_PEPPER"),
 		SessionCookieDomain: os.Getenv("SESSION_COOKIE_DOMAIN"),
 		SESRegion:           os.Getenv("SES_REGION"),
 		S3Bucket:            os.Getenv("S3_BUCKET"),
@@ -28,6 +30,7 @@ func Load() (Config, error) {
 	required := map[string]string{
 		"DATABASE_URL":          cfg.DatabaseURL,
 		"OTP_PEPPER":            cfg.OTPPepper,
+		"CITIZEN_ID_PEPPER":     cfg.CitizenIDPepper,
 		"SESSION_COOKIE_DOMAIN": cfg.SessionCookieDomain,
 		"SES_REGION":            cfg.SESRegion,
 		"S3_BUCKET":             cfg.S3Bucket,

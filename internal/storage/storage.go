@@ -17,9 +17,9 @@ type ObjectStore interface {
 }
 
 type s3Store struct {
-	client   *s3.Client
-	presign  *s3.PresignClient
-	bucket   string
+	client  *s3.Client
+	presign *s3.PresignClient
+	bucket  string
 }
 
 func NewS3(region, bucket string) (ObjectStore, error) {

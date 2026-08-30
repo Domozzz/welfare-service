@@ -13,6 +13,7 @@ func TestLoad_MissingRequiredVar(t *testing.T) {
 func TestLoad_Success(t *testing.T) {
 	t.Setenv("DATABASE_URL", "postgres://u:p@h:5432/d?sslmode=require")
 	t.Setenv("OTP_PEPPER", "pepper")
+	t.Setenv("CITIZEN_ID_PEPPER", "cid-pepper")
 	t.Setenv("SESSION_COOKIE_DOMAIN", "localhost")
 	t.Setenv("SES_REGION", "ap-southeast-1")
 	t.Setenv("S3_BUCKET", "welfare-docs")

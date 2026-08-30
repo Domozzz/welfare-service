@@ -28,13 +28,14 @@ func newTestRouter(t *testing.T) (*gin.Engine, *mailer.Fake, *pgxpool.Pool) {
 	}
 	fakeMail := &mailer.Fake{}
 	d := Deps{
-		Pool:         pool,
-		OTP:          &authotp.Store{Pool: pool, Pepper: "test-pepper"},
-		Sessions:     &session.Store{Pool: pool},
-		Mail:         fakeMail,
-		Store:        storage.NewFake(),
-		CookieDomain: "localhost",
-		OTPPepper:    "test-pepper",
+		Pool:            pool,
+		OTP:             &authotp.Store{Pool: pool, Pepper: "test-pepper"},
+		Sessions:        &session.Store{Pool: pool},
+		Mail:            fakeMail,
+		Store:           storage.NewFake(),
+		CookieDomain:    "localhost",
+		OTPPepper:       "test-pepper",
+		CitizenIDPepper: "test-citizen-pepper",
 	}
 	return NewRouter(d), fakeMail, pool
 }
