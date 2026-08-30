@@ -65,7 +65,7 @@ func (d Deps) handleAdminListApplications(c *gin.Context) {
 		SubmittedAt   *time.Time `json:"submittedAt"`
 		Email         string     `json:"email"`
 	}
-	var results []row
+	results := []row{}
 	for rows.Next() {
 		var r row
 		if err := rows.Scan(&r.ID, &r.ApplicationNo, &r.Status, &r.SubmittedAt, &r.Email); err != nil {
@@ -114,6 +114,11 @@ func (d Deps) handleAdminGetApplication(c *gin.Context) {
 	form.CitizenID = citizenIDLast4
 	var failedRules []string
 	_ = json.Unmarshal(failedRulesJSON, &failedRules)
+	// A PASS screening stores a JSON null (nil slice marshaled with no
+	// failures); normalize to [] so API consumers always get an array.
+	if failedRules == nil {
+		failedRules = []string{}
+	}
 
 	docRows, _ := d.Pool.Query(c.Request.Context(),
 		`select id, document_type, mime_type, size_bytes, scan_status from app_private.documents where application_id = $1`, id)
@@ -125,7 +130,7 @@ func (d Deps) handleAdminGetApplication(c *gin.Context) {
 		SizeBytes  int64  `json:"sizeBytes"`
 		ScanStatus string `json:"scanStatus"`
 	}
-	var docs []doc
+	docs := []doc{}
 	for docRows.Next() {
 		var dd doc
 		_ = docRows.Scan(&dd.ID, &dd.Type, &dd.MimeType, &dd.SizeBytes, &dd.ScanStatus)

@@ -15,13 +15,14 @@ import (
 )
 
 type Deps struct {
-	Pool         *pgxpool.Pool
-	OTP          *authotp.Store
-	Sessions     *session.Store
-	Mail         mailer.Mailer
-	Store        storage.ObjectStore
-	CookieDomain string
-	OTPPepper    string
+	Pool          *pgxpool.Pool
+	OTP           *authotp.Store
+	Sessions      *session.Store
+	Mail          mailer.Mailer
+	Store         storage.ObjectStore
+	CookieDomain  string
+	AllowedOrigin string
+	OTPPepper     string
 	// CitizenIDPepper is deliberately distinct from OTPPepper: rotating the
 	// OTP pepper must not invalidate every stored citizen_id_hash.
 	CitizenIDPepper string
@@ -32,6 +33,8 @@ func NewRouter(d Deps) *gin.Engine {
 	r.Use(gin.Recovery())
 	r.Use(RedactingLogger(os.Stdout))
 	r.MaxMultipartMemory = 10 << 20 // 10 MiB, matches per-file limit
+
+	r.Use(CORS(d.AllowedOrigin))
 
 	r.GET("/healthz", func(c *gin.Context) { c.JSON(200, gin.H{"status": "ok"}) })
 	r.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))

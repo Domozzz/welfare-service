@@ -19,6 +19,7 @@ type Config struct {
 	S3Bucket            string
 	S3Region            string
 	Port                string
+	AllowedOrigin       string
 }
 
 func Load() (Config, error) {
@@ -36,6 +37,10 @@ func Load() (Config, error) {
 		S3Bucket:            os.Getenv("S3_BUCKET"),
 		S3Region:            os.Getenv("S3_REGION"),
 		Port:                os.Getenv("PORT"),
+		AllowedOrigin:       os.Getenv("CORS_ALLOWED_ORIGIN"),
+	}
+	if cfg.AllowedOrigin == "" {
+		cfg.AllowedOrigin = "http://localhost:5173"
 	}
 	required := map[string]string{
 		"DATABASE_URL":          cfg.DatabaseURL,

@@ -31,6 +31,23 @@ func LimitBodyN(maxBytes int64) gin.HandlerFunc {
 	}
 }
 
+// CORS allows the configured frontend origin to make credentialed
+// (cookie-bearing) cross-origin requests. Access-Control-Allow-Origin cannot
+// be "*" alongside Allow-Credentials, so it must echo one exact origin.
+func CORS(allowedOrigin string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Header("Access-Control-Allow-Origin", allowedOrigin)
+		c.Header("Access-Control-Allow-Credentials", "true")
+		c.Header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+		c.Header("Access-Control-Allow-Headers", "Content-Type")
+		if c.Request.Method == http.MethodOptions {
+			c.AbortWithStatus(http.StatusNoContent)
+			return
+		}
+		c.Next()
+	}
+}
+
 // RedactingLogger is a Gin middleware that replaces gin.Logger()/gin.Default()
 // to avoid leaking request/response bodies (e.g. OTP codes) into logs. It
 // only logs method, path, status, and latency.

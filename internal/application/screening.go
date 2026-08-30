@@ -33,7 +33,7 @@ var excludedStatuses = map[string]bool{
 }
 
 func Screen(f ApplicationForm, cutoff time.Time) (string, []string) {
-	var failed []string
+	failed := []string{}
 	fail := func(rule string) { failed = append(failed, rule) }
 
 	if !f.IsThaiCitizen {

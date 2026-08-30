@@ -71,6 +71,7 @@ func buildRouter(cfg config.Config, pool *pgxpool.Pool, mail mailer.Mailer, stor
 		Mail:            mail,
 		Store:           store,
 		CookieDomain:    cfg.SessionCookieDomain,
+		AllowedOrigin:   cfg.AllowedOrigin,
 		OTPPepper:       cfg.OTPPepper,
 		CitizenIDPepper: cfg.CitizenIDPepper,
 	})

@@ -101,12 +101,14 @@ func (d Deps) handleUploadDocument(c *gin.Context) {
 		return
 	}
 
-	_, err = d.Pool.Exec(c.Request.Context(),
+	var documentID string
+	err = d.Pool.QueryRow(c.Request.Context(),
 		`insert into app_private.documents
 		 (application_id, document_type, object_key, file_hash, size_bytes, mime_type)
-		 values ($1, $2, $3, $4, $5, $6)`,
+		 values ($1, $2, $3, $4, $5, $6)
+		 returning id`,
 		appID, docType, objectKey, fileHash, len(buf), contentType,
-	)
+	).Scan(&documentID)
 	if err != nil {
 		_ = d.Store.Delete(c.Request.Context(), objectKey)
 		if singlePerType[docType] && isUniqueViolation(err) {
@@ -116,7 +118,7 @@ func (d Deps) handleUploadDocument(c *gin.Context) {
 		c.JSON(500, gin.H{"error": "INTERNAL_ERROR"})
 		return
 	}
-	c.JSON(200, gin.H{"message": "อัปโหลดเอกสารแล้ว", "objectKey": objectKey})
+	c.JSON(200, gin.H{"message": "อัปโหลดเอกสารแล้ว", "objectKey": objectKey, "documentId": documentID})
 }
 
 // handleDeleteDocument godoc
