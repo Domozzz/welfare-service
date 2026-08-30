@@ -36,7 +36,7 @@ func (d Deps) handleCreateApplication(c *gin.Context) {
 	last4 := citizenid.Last4(normalizedID)
 	formJSON, _ := json.Marshal(form)
 
-	_, err := d.Pool.Exec(c.Request.Context(),
+	tag, err := d.Pool.Exec(c.Request.Context(),
 		`insert into app_private.applications
 		 (user_id, citizen_id_hash, citizen_id_last4, form, status)
 		 values ($1, $2, $3, $4, 'DRAFT')
@@ -49,6 +49,10 @@ func (d Deps) handleCreateApplication(c *gin.Context) {
 			return
 		}
 		c.JSON(500, gin.H{"error": "INTERNAL_ERROR"})
+		return
+	}
+	if tag.RowsAffected() == 0 {
+		c.JSON(409, gin.H{"error": "DUPLICATE_APPLICATION"})
 		return
 	}
 	c.JSON(200, gin.H{"message": "บันทึกร่างใบสมัครแล้ว"})

@@ -67,6 +67,31 @@ func TestCreateApplication_ValidDraftThenGet(t *testing.T) {
 	}
 }
 
+func TestCreateApplication_DuplicateForSameUserReturns409(t *testing.T) {
+	r, fakeMail, _ := newTestRouter(t)
+	cookie := loginAsNewUser(t, r, fakeMail, "draft-duplicate@example.com")
+
+	body := validFormJSON()
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/applications", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.AddCookie(cookie)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != 200 {
+		t.Fatalf("first create status = %d, want 200; body=%s", w.Code, w.Body.String())
+	}
+
+	req2 := httptest.NewRequest(http.MethodPost, "/api/v1/applications", strings.NewReader(body))
+	req2.Header.Set("Content-Type", "application/json")
+	req2.AddCookie(cookie)
+	w2 := httptest.NewRecorder()
+	r.ServeHTTP(w2, req2)
+	if w2.Code != 409 || !strings.Contains(w2.Body.String(), "DUPLICATE_APPLICATION") {
+		t.Fatalf("second create status = %d, want 409 DUPLICATE_APPLICATION; body=%s", w2.Code, w2.Body.String())
+	}
+}
+
 func validFormJSON() string {
 	return `{
 		"citizenId":"1101700207366","title":"นาย","firstName":"สมชาย","lastName":"ใจดี",
