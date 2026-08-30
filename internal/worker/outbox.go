@@ -2,7 +2,7 @@ package worker
 
 import (
 	"context"
-	"fmt"
+	"encoding/json"
 	"log"
 	"time"
 
@@ -38,6 +38,8 @@ func Run(ctx context.Context, pool *pgxpool.Pool, mail mailer.Mailer, pollInterv
 type outboxRow struct {
 	ID            string
 	ApplicationID string
+	EventType     string
+	Payload       []byte
 	Attempts      int
 	Email         string
 	ApplicationNo *string
@@ -52,7 +54,7 @@ func processBatch(ctx context.Context, pool *pgxpool.Pool, mail mailer.Mailer) e
 	defer tx.Rollback(ctx)
 
 	rows, err := tx.Query(ctx,
-		`select o.id, o.application_id, o.attempts, u.email, a.application_no, coalesce(a.form->>'firstName', '')
+		`select o.id, o.application_id, o.event_type, o.payload, o.attempts, u.email, a.application_no, coalesce(a.form->>'firstName', '')
 		 from app_private.notification_outbox o
 		 join app_private.applications a on a.id = o.application_id
 		 join app_private.users u on u.id = a.user_id
@@ -68,7 +70,7 @@ func processBatch(ctx context.Context, pool *pgxpool.Pool, mail mailer.Mailer) e
 	var claimed []outboxRow
 	for rows.Next() {
 		var r outboxRow
-		if err := rows.Scan(&r.ID, &r.ApplicationID, &r.Attempts, &r.Email, &r.ApplicationNo, &r.FirstName); err != nil {
+		if err := rows.Scan(&r.ID, &r.ApplicationID, &r.EventType, &r.Payload, &r.Attempts, &r.Email, &r.ApplicationNo, &r.FirstName); err != nil {
 			rows.Close()
 			return err
 		}
@@ -84,8 +86,18 @@ func processBatch(ctx context.Context, pool *pgxpool.Pool, mail mailer.Mailer) e
 		if r.ApplicationNo != nil {
 			appNo = *r.ApplicationNo
 		}
-		subject := "ใบสมัครของท่านได้รับการอนุมัติ"
-		body := fmt.Sprintf("เรียนคุณ %s\nใบสมัครหมายเลข %s ได้รับการอนุมัติแล้ว", r.FirstName, appNo)
+
+		var subject, body string
+		switch r.EventType {
+		case "APPLICATION_REJECTED_EMAIL":
+			var payload struct {
+				Note string `json:"note"`
+			}
+			_ = json.Unmarshal(r.Payload, &payload) // malformed/empty payload just means no note
+			subject, body = mailer.RejectedEmail(r.FirstName, appNo, payload.Note)
+		default: // APPLICATION_APPROVED_EMAIL and any legacy rows
+			subject, body = mailer.ApprovedEmail(r.FirstName, appNo)
+		}
 
 		// Bound each send: the claiming tx is already committed, so a call
 		// slower than the poll interval would be re-claimed and re-sent.

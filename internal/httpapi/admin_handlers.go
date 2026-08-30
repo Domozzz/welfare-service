@@ -415,6 +415,16 @@ func (d Deps) handleAdminReject(c *gin.Context) {
 		c.JSON(500, gin.H{"error": "INTERNAL_ERROR"})
 		return
 	}
+
+	if _, err := tx.Exec(c.Request.Context(),
+		`insert into app_private.notification_outbox (application_id, event_type, payload)
+		 values ($1, 'APPLICATION_REJECTED_EMAIL', jsonb_build_object('note', $2::text))`,
+		applicationID, body.Note,
+	); err != nil {
+		c.JSON(500, gin.H{"error": "INTERNAL_ERROR"})
+		return
+	}
+
 	if err := tx.Commit(c.Request.Context()); err != nil {
 		c.JSON(500, gin.H{"error": "INTERNAL_ERROR"})
 		return

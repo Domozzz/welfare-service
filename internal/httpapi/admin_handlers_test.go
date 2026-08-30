@@ -143,6 +143,46 @@ func TestAdminApprove_HappyPathInsertsReviewAndOutbox(t *testing.T) {
 	}
 }
 
+func TestAdminReject_HappyPathInsertsReviewAndOutboxWithNote(t *testing.T) {
+	r, fakeMail, pool := newTestRouter(t)
+	cookie := loginAsNewUser(t, r, fakeMail, "reject-user1@example.com")
+	submitDraft(t, r, cookie)
+
+	adminCookie := loginAsNewUser(t, r, fakeMail, "reject-admin1@example.com")
+	promoteToAdmin(t, pool, "reject-admin1@example.com")
+	adminCookie = reLogin(t, r, fakeMail, "reject-admin1@example.com")
+
+	var appID string
+	var version int
+	_ = pool.QueryRow(context.Background(),
+		`select a.id, a.version from app_private.applications a join app_private.users u on u.id=a.user_id
+		 where u.email_normalized = $1`, "reject-user1@example.com").Scan(&appID, &version)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/applications/"+appID+"/reject",
+		strings.NewReader(`{"expectedVersion":`+strconv.Itoa(version)+`,"note":"เอกสารไม่ครบ"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.AddCookie(adminCookie)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != 200 {
+		t.Fatalf("status = %d, want 200; body=%s", w.Code, w.Body.String())
+	}
+
+	var reviewCount int
+	var payload string
+	_ = pool.QueryRow(context.Background(), `select count(*) from app_private.application_reviews where application_id = $1`, appID).Scan(&reviewCount)
+	err := pool.QueryRow(context.Background(),
+		`select payload::text from app_private.notification_outbox where application_id = $1 and event_type = 'APPLICATION_REJECTED_EMAIL'`,
+		appID,
+	).Scan(&payload)
+	if reviewCount != 1 || err != nil {
+		t.Fatalf("reviewCount=%d, want 1; outbox lookup err=%v", reviewCount, err)
+	}
+	if !strings.Contains(payload, "เอกสารไม่ครบ") {
+		t.Fatalf("expected outbox payload to carry the review note, got: %s", payload)
+	}
+}
+
 func reLogin(t *testing.T, r *gin.Engine, fakeMail *mailer.Fake, email string) *http.Cookie {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/email-otp/request", strings.NewReader(`{"email":"`+email+`"}`))

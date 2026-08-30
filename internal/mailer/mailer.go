@@ -30,7 +30,7 @@ func (m *smtpMailer) Send(ctx context.Context, toEmail, subject, body string) er
 		"To: " + toEmail + "\r\n" +
 		"Subject: " + subject + "\r\n" +
 		"MIME-Version: 1.0\r\n" +
-		"Content-Type: text/plain; charset=utf-8\r\n" +
+		"Content-Type: text/html; charset=utf-8\r\n" +
 		"\r\n" + body
 	auth := smtp.PlainAuth("", m.user, m.pass, m.host)
 	return smtp.SendMail(m.host+":"+m.port, auth, m.from, []string{toEmail}, []byte(msg))

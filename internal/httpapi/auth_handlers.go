@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"fmt"
 	"net/mail"
 	"strings"
 	"time"
@@ -9,6 +8,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/domozzz/welfare/internal/authotp"
+	"github.com/domozzz/welfare/internal/mailer"
 	"github.com/domozzz/welfare/internal/session"
 )
 
@@ -54,9 +54,8 @@ func (d Deps) handleOTPRequest(c *gin.Context) {
 	challengeID, code, err := d.OTP.CreateChallenge(c.Request.Context(), email, c.ClientIP())
 	switch err {
 	case nil:
-		subject := "รหัสยืนยันของคุณ"
-		bodyText := fmt.Sprintf("รหัสยืนยัน (OTP) ของคุณคือ %s หมดอายุใน 5 นาที", code)
-		if sendErr := d.Mail.Send(c.Request.Context(), email, subject, bodyText); sendErr != nil {
+		subject, bodyHTML := mailer.OTPEmail(code)
+		if sendErr := d.Mail.Send(c.Request.Context(), email, subject, bodyHTML); sendErr != nil {
 			_ = d.OTP.MarkSendFailed(c.Request.Context(), challengeID) // best-effort
 			c.JSON(503, gin.H{"error": "SEND_FAILED"})
 			return
