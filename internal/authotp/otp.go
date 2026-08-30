@@ -115,6 +115,17 @@ func (s *Store) CreateChallenge(ctx context.Context, emailNormalized, requesterI
 	return id, code, nil
 }
 
+// MarkSendFailed marks a challenge SEND_FAILED after the mail provider
+// rejected delivery, per the global constraint: no session may be created
+// off a challenge whose code the user never received.
+func (s *Store) MarkSendFailed(ctx context.Context, challengeID string) error {
+	_, err := s.Pool.Exec(ctx,
+		`update app_private.email_otp_challenges set status = 'SEND_FAILED' where id = $1`,
+		challengeID,
+	)
+	return err
+}
+
 func (s *Store) VerifyChallenge(ctx context.Context, emailNormalized, code string) (bool, error) {
 	var (
 		id        string

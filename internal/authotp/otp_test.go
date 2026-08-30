@@ -61,3 +61,43 @@ func TestStore_CreateAndVerifyChallenge(t *testing.T) {
 		t.Fatalf("second verify: ok=%v err=%v, want ErrNoChallenge", ok, err)
 	}
 }
+
+func TestStore_MarkSendFailed(t *testing.T) {
+	url := os.Getenv("TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("TEST_DATABASE_URL not set")
+	}
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, url)
+	if err != nil {
+		t.Fatalf("pool: %v", err)
+	}
+	defer pool.Close()
+
+	store := &Store{Pool: pool, Pepper: "test-pepper"}
+	email := "otp-send-failed@example.com"
+	id, code, err := store.CreateChallenge(ctx, email, "127.0.0.1")
+	if err != nil {
+		t.Fatalf("CreateChallenge: %v", err)
+	}
+
+	if err := store.MarkSendFailed(ctx, id); err != nil {
+		t.Fatalf("MarkSendFailed: %v", err)
+	}
+
+	// A SEND_FAILED challenge must not be usable to create a session.
+	ok, verr := store.VerifyChallenge(ctx, email, code)
+	if verr != ErrNoChallenge {
+		t.Fatalf("VerifyChallenge after send failure: ok=%v err=%v, want ErrNoChallenge", ok, verr)
+	}
+
+	var status string
+	if err := pool.QueryRow(ctx,
+		`select status from app_private.email_otp_challenges where id = $1`, id,
+	).Scan(&status); err != nil {
+		t.Fatalf("select status: %v", err)
+	}
+	if status != "SEND_FAILED" {
+		t.Fatalf("status = %q, want SEND_FAILED", status)
+	}
+}

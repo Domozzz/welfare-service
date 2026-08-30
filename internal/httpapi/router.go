@@ -22,6 +22,10 @@ type Deps struct {
 func NewRouter(d Deps) *gin.Engine {
 	r := gin.Default()
 	r.MaxMultipartMemory = 10 << 20 // 10 MiB, matches per-file limit
+	// ponytail: 1 MiB cap applies to every route including future multipart
+	// upload endpoints; the document-upload task must raise/override this
+	// for its route group if it needs bigger request bodies than JSON needs.
+	r.Use(LimitBody)
 
 	v1 := r.Group("/api/v1")
 	{

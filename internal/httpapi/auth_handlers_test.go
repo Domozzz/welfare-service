@@ -53,6 +53,35 @@ func TestOTPRequest_SendsEmailAndReturnsGenericResponse(t *testing.T) {
 	}
 }
 
+func TestOTPRequest_SendFailureMarksChallengeSendFailed(t *testing.T) {
+	r, fakeMail, pool := newTestRouter(t)
+	fakeMail.FailNext = true
+
+	email := "send-failure@example.com"
+	body := strings.NewReader(`{"email":"` + email + `"}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/email-otp/request", body)
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != 503 {
+		t.Fatalf("status = %d, body = %s, want 503", w.Code, w.Body.String())
+	}
+
+	var status string
+	err := pool.QueryRow(context.Background(),
+		`select status from app_private.email_otp_challenges
+		 where email_normalized = $1 order by created_at desc limit 1`,
+		email,
+	).Scan(&status)
+	if err != nil {
+		t.Fatalf("select status: %v", err)
+	}
+	if status != "SEND_FAILED" {
+		t.Fatalf("status = %q, want SEND_FAILED", status)
+	}
+}
+
 func TestOTPVerify_CreatesSessionAndMeReturnsRegister(t *testing.T) {
 	r, fakeMail, pool := newTestRouter(t)
 	_ = pool

@@ -10,11 +10,12 @@ import (
 
 const maxBodyBytes = 1 << 20 // 1 MiB for JSON endpoints
 
-func LimitBody(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
-		next.ServeHTTP(w, r)
-	})
+// LimitBody is a Gin middleware that caps request body size before parsing,
+// per the global constraint. Registered via r.Use in NewRouter so it applies
+// to every route uniformly.
+func LimitBody(c *gin.Context) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBodyBytes)
+	c.Next()
 }
 
 // BindStrictJSON decodes JSON rejecting unknown fields, returning false (and
