@@ -187,7 +187,12 @@ func TestCheckCitizenIDStatus_ExistsTrueAfterCreate(t *testing.T) {
 	req.AddCookie(cookie)
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), `"exists":true`) || !strings.Contains(w.Body.String(), `"status":"DRAFT"`) {
-		t.Fatalf("status=%d body=%s, want 200 exists:true status:DRAFT", w.Code, w.Body.String())
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"exists":true`) {
+		t.Fatalf("status=%d body=%s, want 200 exists:true", w.Code, w.Body.String())
+	}
+	// The application's real status must never leak through this endpoint —
+	// only whether the citizen ID exists at all.
+	if strings.Contains(w.Body.String(), "status") {
+		t.Fatalf("response leaks application status: %s", w.Body.String())
 	}
 }

@@ -789,7 +789,7 @@ const docTemplate = `{
                 "tags": [
                     "applications"
                 ],
-                "summary": "Check whether a citizen ID already has an application, and its status",
+                "summary": "Check whether a citizen ID is already registered to an application",
                 "parameters": [
                     {
                         "type": "string",
