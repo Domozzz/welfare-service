@@ -1,0 +1,570 @@
+basePath: /api/v1
+definitions:
+  github_com_domozzz_welfare_internal_application.ApplicationForm:
+    properties:
+      address:
+        type: string
+      annualGovernmentCompensation:
+        type: string
+      annualIncome:
+        type: string
+      annualLifeInsurancePremium:
+        type: string
+      annualPaymentToOthers:
+        type: string
+      birthDate:
+        type: string
+      citizenId:
+        type: string
+      condominiumAreaSqm:
+        type: string
+      disqualifyingStatuses:
+        items:
+          type: string
+        type: array
+      financialAssetsTotal:
+        type: string
+      firstName:
+        type: string
+      hasCreditCard:
+        type: boolean
+      hasSecuritiesOrBonds:
+        type: boolean
+      informationCertified:
+        type: boolean
+      isClaimedAsTaxDependent:
+        type: boolean
+      isCompanyRelatedPerson:
+        type: boolean
+      isRegisteredFarmer:
+        type: boolean
+      isThaiCitizen:
+        type: boolean
+      lastName:
+        type: string
+      phone:
+        type: string
+      privacyConsentAccepted:
+        type: boolean
+      provinceCode:
+        type: string
+      residentialLandAreaSqWa:
+        type: string
+      title:
+        type: string
+      totalCreditLimit:
+        type: string
+      totalLandAreaRai:
+        type: string
+      vehicleDeclaration:
+        type: string
+    type: object
+  internal_httpapi.approveBody:
+    properties:
+      expectedVersion:
+        type: integer
+      note:
+        type: string
+    type: object
+  internal_httpapi.otpRequestBody:
+    properties:
+      email:
+        type: string
+    type: object
+  internal_httpapi.otpVerifyBody:
+    properties:
+      email:
+        type: string
+      otpCode:
+        type: string
+    type: object
+  internal_httpapi.rejectBody:
+    properties:
+      expectedVersion:
+        type: integer
+      note:
+        type: string
+    type: object
+info:
+  contact: {}
+  description: Citizen welfare application intake, screening, and admin review API.
+  title: Welfare Service API
+  version: "1.0"
+paths:
+  /admin/applications:
+    get:
+      parameters:
+      - default: PENDING_REVIEW
+        description: Application status
+        in: query
+        name: status
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - SessionCookie: []
+      summary: List applications by status
+      tags:
+      - admin
+  /admin/applications/{id}:
+    get:
+      parameters:
+      - description: Application ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - SessionCookie: []
+      summary: Get an application's full detail, including documents
+      tags:
+      - admin
+  /admin/applications/{id}/approve:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Application ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Optimistic-lock version and review note
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/internal_httpapi.approveBody'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - SessionCookie: []
+      summary: Approve a pending application
+      tags:
+      - admin
+  /admin/applications/{id}/documents/{documentId}/access-url:
+    get:
+      parameters:
+      - description: Application ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Document ID
+        in: path
+        name: documentId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - SessionCookie: []
+      summary: Get a short-lived presigned URL for a document
+      tags:
+      - admin
+  /admin/applications/{id}/reject:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Application ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Optimistic-lock version and review note
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/internal_httpapi.rejectBody'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - SessionCookie: []
+      summary: Reject a pending application
+      tags:
+      - admin
+  /admin/dashboard/summary:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - SessionCookie: []
+      summary: Get application counts by status
+      tags:
+      - admin
+  /applications:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Application form
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_domozzz_welfare_internal_application.ApplicationForm'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "422":
+          description: Unprocessable Entity
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - SessionCookie: []
+      summary: Create a draft welfare application
+      tags:
+      - applications
+  /applications/me:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - SessionCookie: []
+      summary: Get the current user's application
+      tags:
+      - applications
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Application form
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_domozzz_welfare_internal_application.ApplicationForm'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "422":
+          description: Unprocessable Entity
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - SessionCookie: []
+      summary: Update the current user's draft application
+      tags:
+      - applications
+  /applications/me/documents:
+    post:
+      consumes:
+      - multipart/form-data
+      parameters:
+      - description: ID_CARD_COPY, INCOME_EVIDENCE, or OTHER
+        in: formData
+        name: documentType
+        required: true
+        type: string
+      - description: PDF, JPEG, or PNG, max 10 MiB
+        in: formData
+        name: file
+        required: true
+        type: file
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "422":
+          description: Unprocessable Entity
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - SessionCookie: []
+      summary: Upload a document for the current user's draft application
+      tags:
+      - applications
+  /applications/me/documents/{documentId}:
+    delete:
+      parameters:
+      - description: Document ID
+        in: path
+        name: documentId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - SessionCookie: []
+      summary: Delete a document from the current user's draft application
+      tags:
+      - applications
+  /applications/me/submit:
+    post:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "422":
+          description: Unprocessable Entity
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - SessionCookie: []
+      summary: Submit the current user's draft application for review
+      tags:
+      - applications
+  /auth/email-otp/request:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Email to send the OTP to
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/internal_httpapi.otpRequestBody'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "422":
+          description: Unprocessable Entity
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "503":
+          description: Service Unavailable
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Request an email OTP
+      tags:
+      - auth
+  /auth/email-otp/verify:
+    post:
+      consumes:
+      - application/json
+      description: On success, sets a session cookie.
+      parameters:
+      - description: Email and OTP code
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/internal_httpapi.otpVerifyBody'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "422":
+          description: Unprocessable Entity
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Verify an email OTP and start a session
+      tags:
+      - auth
+  /auth/logout:
+    post:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - SessionCookie: []
+      summary: Log out the current session
+      tags:
+      - auth
+  /me:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - SessionCookie: []
+      summary: Get the current user's role and next action
+      tags:
+      - auth
+securityDefinitions:
+  SessionCookie:
+    description: Session cookie set by /auth/email-otp/verify.
+    in: header
+    name: Cookie
+    type: apiKey
+swagger: "2.0"

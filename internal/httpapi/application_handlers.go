@@ -21,6 +21,17 @@ func fieldErrorsResponse(c *gin.Context, errs []application.FieldError) {
 	c.JSON(422, gin.H{"error": "VALIDATION_ERROR", "fields": errs})
 }
 
+// handleCreateApplication godoc
+// @Summary Create a draft welfare application
+// @Tags applications
+// @Accept json
+// @Produce json
+// @Security SessionCookie
+// @Param body body application.ApplicationForm true "Application form"
+// @Success 200 {object} map[string]string
+// @Failure 422 {object} map[string]interface{}
+// @Failure 409 {object} map[string]string
+// @Router /applications [post]
 func (d Deps) handleCreateApplication(c *gin.Context) {
 	var form application.ApplicationForm
 	if !BindStrictJSON(c, &form) {
@@ -62,6 +73,17 @@ func (d Deps) handleCreateApplication(c *gin.Context) {
 	c.JSON(200, gin.H{"message": "บันทึกร่างใบสมัครแล้ว"})
 }
 
+// handleUpdateApplication godoc
+// @Summary Update the current user's draft application
+// @Tags applications
+// @Accept json
+// @Produce json
+// @Security SessionCookie
+// @Param body body application.ApplicationForm true "Application form"
+// @Success 200 {object} map[string]string
+// @Failure 422 {object} map[string]interface{}
+// @Failure 409 {object} map[string]string
+// @Router /applications/me [put]
 func (d Deps) handleUpdateApplication(c *gin.Context) {
 	var form application.ApplicationForm
 	if !BindStrictJSON(c, &form) {
@@ -102,6 +124,14 @@ func (d Deps) handleUpdateApplication(c *gin.Context) {
 	c.JSON(200, gin.H{"message": "อัปเดตใบสมัครแล้ว"})
 }
 
+// handleGetMyApplication godoc
+// @Summary Get the current user's application
+// @Tags applications
+// @Produce json
+// @Security SessionCookie
+// @Success 200 {object} map[string]interface{}
+// @Failure 404 {object} map[string]string
+// @Router /applications/me [get]
 func (d Deps) handleGetMyApplication(c *gin.Context) {
 	userID := c.GetString("userID")
 	var (
@@ -134,6 +164,15 @@ func (d Deps) handleGetMyApplication(c *gin.Context) {
 	})
 }
 
+// handleSubmitApplication godoc
+// @Summary Submit the current user's draft application for review
+// @Tags applications
+// @Produce json
+// @Security SessionCookie
+// @Success 200 {object} map[string]string
+// @Failure 422 {object} map[string]interface{}
+// @Failure 409 {object} map[string]string
+// @Router /applications/me/submit [post]
 func (d Deps) handleSubmitApplication(c *gin.Context) {
 	userID := c.GetString("userID")
 	var formJSON []byte

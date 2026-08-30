@@ -21,6 +21,18 @@ var allowedMimeTypes = map[string]string{
 
 var singlePerType = map[string]bool{"ID_CARD_COPY": true, "INCOME_EVIDENCE": true}
 
+// handleUploadDocument godoc
+// @Summary Upload a document for the current user's draft application
+// @Tags applications
+// @Accept multipart/form-data
+// @Produce json
+// @Security SessionCookie
+// @Param documentType formData string true "ID_CARD_COPY, INCOME_EVIDENCE, or OTHER"
+// @Param file formData file true "PDF, JPEG, or PNG, max 10 MiB"
+// @Success 200 {object} map[string]string
+// @Failure 422 {object} map[string]string
+// @Failure 409 {object} map[string]string
+// @Router /applications/me/documents [post]
 func (d Deps) handleUploadDocument(c *gin.Context) {
 	userID := c.GetString("userID")
 
@@ -107,6 +119,16 @@ func (d Deps) handleUploadDocument(c *gin.Context) {
 	c.JSON(200, gin.H{"message": "อัปโหลดเอกสารแล้ว", "objectKey": objectKey})
 }
 
+// handleDeleteDocument godoc
+// @Summary Delete a document from the current user's draft application
+// @Tags applications
+// @Produce json
+// @Security SessionCookie
+// @Param documentId path string true "Document ID"
+// @Success 200 {object} map[string]string
+// @Failure 404 {object} map[string]string
+// @Failure 409 {object} map[string]string
+// @Router /applications/me/documents/{documentId} [delete]
 func (d Deps) handleDeleteDocument(c *gin.Context) {
 	userID := c.GetString("userID")
 	documentID := c.Param("documentId")

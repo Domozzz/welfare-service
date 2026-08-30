@@ -30,6 +30,16 @@ type otpRequestBody struct {
 	Email string `json:"email"`
 }
 
+// handleOTPRequest godoc
+// @Summary Request an email OTP
+// @Tags auth
+// @Accept json
+// @Produce json
+// @Param body body otpRequestBody true "Email to send the OTP to"
+// @Success 200 {object} map[string]string
+// @Failure 422 {object} map[string]string
+// @Failure 503 {object} map[string]string
+// @Router /auth/email-otp/request [post]
 func (d Deps) handleOTPRequest(c *gin.Context) {
 	var body otpRequestBody
 	if !BindStrictJSON(c, &body) {
@@ -65,6 +75,16 @@ type otpVerifyBody struct {
 	OtpCode string `json:"otpCode"`
 }
 
+// handleOTPVerify godoc
+// @Summary Verify an email OTP and start a session
+// @Description On success, sets a session cookie.
+// @Tags auth
+// @Accept json
+// @Produce json
+// @Param body body otpVerifyBody true "Email and OTP code"
+// @Success 200 {object} map[string]string
+// @Failure 422 {object} map[string]string
+// @Router /auth/email-otp/verify [post]
 func (d Deps) handleOTPVerify(c *gin.Context) {
 	var body otpVerifyBody
 	if !BindStrictJSON(c, &body) {
@@ -108,6 +128,13 @@ func (d Deps) handleOTPVerify(c *gin.Context) {
 	c.JSON(200, gin.H{"role": role})
 }
 
+// handleLogout godoc
+// @Summary Log out the current session
+// @Tags auth
+// @Produce json
+// @Security SessionCookie
+// @Success 200 {object} map[string]string
+// @Router /auth/logout [post]
 func (d Deps) handleLogout(c *gin.Context) {
 	token, _ := c.Cookie(session.CookieName)
 	if token != "" {
@@ -117,6 +144,13 @@ func (d Deps) handleLogout(c *gin.Context) {
 	c.JSON(200, gin.H{"message": "ออกจากระบบแล้ว"})
 }
 
+// handleMe godoc
+// @Summary Get the current user's role and next action
+// @Tags auth
+// @Produce json
+// @Security SessionCookie
+// @Success 200 {object} map[string]string
+// @Router /me [get]
 func (d Deps) handleMe(c *gin.Context) {
 	userID := c.GetString("userID")
 	role := c.GetString("role")

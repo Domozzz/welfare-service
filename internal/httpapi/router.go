@@ -5,6 +5,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgxpool"
+	swaggerFiles "github.com/swaggo/files"
+	ginSwagger "github.com/swaggo/gin-swagger"
 
 	"github.com/domozzz/welfare/internal/authotp"
 	"github.com/domozzz/welfare/internal/mailer"
@@ -32,6 +34,7 @@ func NewRouter(d Deps) *gin.Engine {
 	r.MaxMultipartMemory = 10 << 20 // 10 MiB, matches per-file limit
 
 	r.GET("/healthz", func(c *gin.Context) { c.JSON(200, gin.H{"status": "ok"}) })
+	r.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
 	// LimitBody (1 MiB) is applied per-group rather than via r.Use: nesting
 	// http.MaxBytesReader cannot *raise* a limit, so a global 1 MiB wrapper

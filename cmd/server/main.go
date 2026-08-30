@@ -11,6 +11,7 @@ import (
 	"github.com/domozzz/welfare/internal/authotp"
 	"github.com/domozzz/welfare/internal/config"
 	"github.com/domozzz/welfare/internal/dbtx"
+	_ "github.com/domozzz/welfare/internal/docs"
 	"github.com/domozzz/welfare/internal/httpapi"
 	"github.com/domozzz/welfare/internal/mailer"
 	"github.com/domozzz/welfare/internal/session"
@@ -18,6 +19,14 @@ import (
 	"github.com/domozzz/welfare/internal/worker"
 )
 
+// @title Welfare Service API
+// @version 1.0
+// @description Citizen welfare application intake, screening, and admin review API.
+// @BasePath /api/v1
+// @securityDefinitions.apikey SessionCookie
+// @in header
+// @name Cookie
+// @description Session cookie set by /auth/email-otp/verify.
 func main() {
 	cfg, err := config.Load()
 	if err != nil {

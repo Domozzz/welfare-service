@@ -9,6 +9,13 @@ import (
 	"github.com/domozzz/welfare/internal/application"
 )
 
+// handleAdminSummary godoc
+// @Summary Get application counts by status
+// @Tags admin
+// @Produce json
+// @Security SessionCookie
+// @Success 200 {object} map[string]interface{}
+// @Router /admin/dashboard/summary [get]
 func (d Deps) handleAdminSummary(c *gin.Context) {
 	rows, err := d.Pool.Query(c.Request.Context(),
 		`select status, count(*) from app_private.applications group by status`)
@@ -27,6 +34,14 @@ func (d Deps) handleAdminSummary(c *gin.Context) {
 	c.JSON(200, gin.H{"counts": counts})
 }
 
+// handleAdminListApplications godoc
+// @Summary List applications by status
+// @Tags admin
+// @Produce json
+// @Security SessionCookie
+// @Param status query string false "Application status" default(PENDING_REVIEW)
+// @Success 200 {object} map[string]interface{}
+// @Router /admin/applications [get]
 func (d Deps) handleAdminListApplications(c *gin.Context) {
 	status := c.DefaultQuery("status", "PENDING_REVIEW")
 	rows, err := d.Pool.Query(c.Request.Context(),
@@ -62,6 +77,15 @@ func (d Deps) handleAdminListApplications(c *gin.Context) {
 	c.JSON(200, gin.H{"applications": results})
 }
 
+// handleAdminGetApplication godoc
+// @Summary Get an application's full detail, including documents
+// @Tags admin
+// @Produce json
+// @Security SessionCookie
+// @Param id path string true "Application ID"
+// @Success 200 {object} map[string]interface{}
+// @Failure 404 {object} map[string]string
+// @Router /admin/applications/{id} [get]
 func (d Deps) handleAdminGetApplication(c *gin.Context) {
 	id := c.Param("id")
 	var (
@@ -115,6 +139,16 @@ func (d Deps) handleAdminGetApplication(c *gin.Context) {
 	})
 }
 
+// handleAdminDocumentURL godoc
+// @Summary Get a short-lived presigned URL for a document
+// @Tags admin
+// @Produce json
+// @Security SessionCookie
+// @Param id path string true "Application ID"
+// @Param documentId path string true "Document ID"
+// @Success 200 {object} map[string]interface{}
+// @Failure 404 {object} map[string]string
+// @Router /admin/applications/{id}/documents/{documentId}/access-url [get]
 func (d Deps) handleAdminDocumentURL(c *gin.Context) {
 	applicationID := c.Param("id")
 	documentID := c.Param("documentId")
@@ -140,6 +174,18 @@ type approveBody struct {
 	Note            string `json:"note"`
 }
 
+// handleAdminApprove godoc
+// @Summary Approve a pending application
+// @Tags admin
+// @Accept json
+// @Produce json
+// @Security SessionCookie
+// @Param id path string true "Application ID"
+// @Param body body approveBody true "Optimistic-lock version and review note"
+// @Success 200 {object} map[string]string
+// @Failure 404 {object} map[string]string
+// @Failure 409 {object} map[string]string
+// @Router /admin/applications/{id}/approve [post]
 func (d Deps) handleAdminApprove(c *gin.Context) {
 	var body approveBody
 	if !BindStrictJSON(c, &body) {
@@ -218,6 +264,18 @@ type rejectBody struct {
 	Note            string `json:"note"`
 }
 
+// handleAdminReject godoc
+// @Summary Reject a pending application
+// @Tags admin
+// @Accept json
+// @Produce json
+// @Security SessionCookie
+// @Param id path string true "Application ID"
+// @Param body body rejectBody true "Optimistic-lock version and review note"
+// @Success 200 {object} map[string]string
+// @Failure 404 {object} map[string]string
+// @Failure 409 {object} map[string]string
+// @Router /admin/applications/{id}/reject [post]
 func (d Deps) handleAdminReject(c *gin.Context) {
 	var body rejectBody
 	if !BindStrictJSON(c, &body) {
