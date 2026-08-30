@@ -86,6 +86,110 @@ func TestOTPRequest_SendFailureMarksChallengeSendFailed(t *testing.T) {
 	}
 }
 
+func TestOTPRequest_SuperAdminBypassSendsNoEmail(t *testing.T) {
+	url := os.Getenv("TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("TEST_DATABASE_URL not set")
+	}
+	pool, err := pgxpool.New(context.Background(), url)
+	if err != nil {
+		t.Fatalf("pool: %v", err)
+	}
+	fakeMail := &mailer.Fake{}
+	r := NewRouter(Deps{
+		Pool:            pool,
+		OTP:             &authotp.Store{Pool: pool, Pepper: "test-pepper"},
+		Sessions:        &session.Store{Pool: pool},
+		Mail:            fakeMail,
+		Store:           storage.NewFake(),
+		CookieDomain:    "localhost",
+		SuperAdminEmail: "super@example.com",
+		SuperAdminCode:  "999999",
+	})
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/email-otp/request", strings.NewReader(`{"email":"super@example.com"}`))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != 200 {
+		t.Fatalf("status = %d, body = %s", w.Code, w.Body.String())
+	}
+	if len(fakeMail.Sent) != 0 {
+		t.Fatalf("expected no email sent for the super-admin bypass, got %d", len(fakeMail.Sent))
+	}
+}
+
+func TestOTPVerify_SuperAdminBypassCodeLogsInAsAdmin(t *testing.T) {
+	url := os.Getenv("TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("TEST_DATABASE_URL not set")
+	}
+	pool, err := pgxpool.New(context.Background(), url)
+	if err != nil {
+		t.Fatalf("pool: %v", err)
+	}
+	r := NewRouter(Deps{
+		Pool:            pool,
+		OTP:             &authotp.Store{Pool: pool, Pepper: "test-pepper"},
+		Sessions:        &session.Store{Pool: pool},
+		Mail:            &mailer.Fake{},
+		Store:           storage.NewFake(),
+		CookieDomain:    "localhost",
+		SuperAdminEmail: "super-verify@example.com",
+		SuperAdminCode:  "999999",
+	})
+
+	vreq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/email-otp/verify",
+		strings.NewReader(`{"email":"super-verify@example.com","otpCode":"999999"}`))
+	vreq.Header.Set("Content-Type", "application/json")
+	vw := httptest.NewRecorder()
+	r.ServeHTTP(vw, vreq)
+	if vw.Code != 200 || !strings.Contains(vw.Body.String(), `"role":"ADMIN"`) {
+		t.Fatalf("verify status=%d body=%s, want 200 role:ADMIN", vw.Code, vw.Body.String())
+	}
+
+	var role string
+	if err := pool.QueryRow(context.Background(),
+		`select role from app_private.users where email_normalized = $1`, "super-verify@example.com",
+	).Scan(&role); err != nil || role != "ADMIN" {
+		t.Fatalf("stored role = %q, err=%v, want ADMIN", role, err)
+	}
+}
+
+func TestOTPVerify_WrongCodeForSuperAdminEmailIsRejected(t *testing.T) {
+	url := os.Getenv("TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("TEST_DATABASE_URL not set")
+	}
+	pool, err := pgxpool.New(context.Background(), url)
+	if err != nil {
+		t.Fatalf("pool: %v", err)
+	}
+	r := NewRouter(Deps{
+		Pool:            pool,
+		OTP:             &authotp.Store{Pool: pool, Pepper: "test-pepper"},
+		Sessions:        &session.Store{Pool: pool},
+		Mail:            &mailer.Fake{},
+		Store:           storage.NewFake(),
+		CookieDomain:    "localhost",
+		SuperAdminEmail: "super-wrong@example.com",
+		SuperAdminCode:  "999999",
+	})
+
+	// Guards against the bypass silently widening into "any 6-digit code
+	// works for this email" — a wrong/guessed code must still fail, exactly
+	// like it would for a normal account with no pending challenge.
+	vreq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/email-otp/verify",
+		strings.NewReader(`{"email":"super-wrong@example.com","otpCode":"111111"}`))
+	vreq.Header.Set("Content-Type", "application/json")
+	vw := httptest.NewRecorder()
+	r.ServeHTTP(vw, vreq)
+	if vw.Code != 422 {
+		t.Fatalf("verify status=%d body=%s, want 422", vw.Code, vw.Body.String())
+	}
+}
+
 func TestOTPVerify_CreatesSessionAndMeReturnsRegister(t *testing.T) {
 	r, fakeMail, pool := newTestRouter(t)
 	_ = pool

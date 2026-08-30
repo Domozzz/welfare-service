@@ -30,6 +30,13 @@ type otpRequestBody struct {
 	Email string `json:"email"`
 }
 
+// isSuperAdminEmail reports whether the bypass in handleOTPRequest/
+// handleOTPVerify applies to this address. Disabled (always false) unless an
+// operator explicitly set SUPER_ADMIN_EMAIL.
+func (d Deps) isSuperAdminEmail(normalizedEmail string) bool {
+	return d.SuperAdminEmail != "" && normalizedEmail == d.SuperAdminEmail
+}
+
 // handleOTPRequest godoc
 // @Summary Request an email OTP
 // @Tags auth
@@ -48,6 +55,14 @@ func (d Deps) handleOTPRequest(c *gin.Context) {
 	email, ok := normalizeEmail(body.Email)
 	if !ok {
 		c.JSON(422, gin.H{"error": "VALIDATION_ERROR", "field": "email", "message": "อีเมลไม่ถูกต้อง"})
+		return
+	}
+
+	// The super-admin bypass account never gets a real emailed code (see
+	// handleOTPVerify), so there's nothing to send here — just report the
+	// same generic success the normal flow would.
+	if d.isSuperAdminEmail(email) {
+		c.JSON(200, gin.H{"message": "หากอีเมลนี้ถูกต้อง ระบบได้ส่งรหัสยืนยันไปแล้ว"})
 		return
 	}
 
@@ -95,20 +110,37 @@ func (d Deps) handleOTPVerify(c *gin.Context) {
 		return
 	}
 
-	verified, err := d.OTP.VerifyChallenge(c.Request.Context(), email, body.OtpCode)
-	if err != nil || !verified {
-		c.JSON(422, gin.H{"error": "OTP_INVALID", "message": "รหัสยืนยันไม่ถูกต้องหรือหมดอายุ"})
-		return
+	bypass := d.isSuperAdminEmail(email) && d.SuperAdminCode != "" && body.OtpCode == d.SuperAdminCode
+	if !bypass {
+		verified, err := d.OTP.VerifyChallenge(c.Request.Context(), email, body.OtpCode)
+		if err != nil || !verified {
+			c.JSON(422, gin.H{"error": "OTP_INVALID", "message": "รหัสยืนยันไม่ถูกต้องหรือหมดอายุ"})
+			return
+		}
 	}
 
 	var userID, role string
-	err = d.Pool.QueryRow(c.Request.Context(),
-		`insert into app_private.users (email, email_normalized)
-		 values ($1, $1)
-		 on conflict (email_normalized) do update set email_normalized = excluded.email_normalized
-		 returning id, role`,
-		email,
-	).Scan(&userID, &role)
+	var err error
+	if bypass {
+		// Also promotes to ADMIN on the spot: the whole point of this
+		// account is to bootstrap admin access without a separate manual
+		// DB step, so it must not depend on one.
+		err = d.Pool.QueryRow(c.Request.Context(),
+			`insert into app_private.users (email, email_normalized, role)
+			 values ($1, $1, 'ADMIN')
+			 on conflict (email_normalized) do update set role = 'ADMIN'
+			 returning id, role`,
+			email,
+		).Scan(&userID, &role)
+	} else {
+		err = d.Pool.QueryRow(c.Request.Context(),
+			`insert into app_private.users (email, email_normalized)
+			 values ($1, $1)
+			 on conflict (email_normalized) do update set email_normalized = excluded.email_normalized
+			 returning id, role`,
+			email,
+		).Scan(&userID, &role)
+	}
 	if err != nil {
 		c.JSON(500, gin.H{"error": "INTERNAL_ERROR"})
 		return

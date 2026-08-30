@@ -20,6 +20,13 @@ type Config struct {
 	S3Region            string
 	Port                string
 	AllowedOrigin       string
+	// SuperAdminEmail/SuperAdminCode are an optional OTP bypass for one
+	// operator-designated account, so it can log in even when it can't
+	// receive real mail (e.g. no mailbox exists for that address yet, or SES
+	// deliverability to it is broken). Both empty (the default) disables the
+	// bypass entirely — see handleOTPRequest/handleOTPVerify.
+	SuperAdminEmail string
+	SuperAdminCode  string
 }
 
 func Load() (Config, error) {
@@ -38,6 +45,8 @@ func Load() (Config, error) {
 		S3Region:            os.Getenv("S3_REGION"),
 		Port:                os.Getenv("PORT"),
 		AllowedOrigin:       os.Getenv("CORS_ALLOWED_ORIGIN"),
+		SuperAdminEmail:     strings.ToLower(strings.TrimSpace(os.Getenv("SUPER_ADMIN_EMAIL"))),
+		SuperAdminCode:      os.Getenv("SUPER_ADMIN_CODE"),
 	}
 	if cfg.AllowedOrigin == "" {
 		cfg.AllowedOrigin = "http://localhost:5173"

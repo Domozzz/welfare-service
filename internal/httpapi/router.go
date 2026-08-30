@@ -26,6 +26,10 @@ type Deps struct {
 	// CitizenIDPepper is deliberately distinct from OTPPepper: rotating the
 	// OTP pepper must not invalidate every stored citizen_id_hash.
 	CitizenIDPepper string
+	// SuperAdminEmail/SuperAdminCode: see config.Config for what this does.
+	// Both empty disables it.
+	SuperAdminEmail string
+	SuperAdminCode  string
 }
 
 func NewRouter(d Deps) *gin.Engine {
