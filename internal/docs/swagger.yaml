@@ -515,6 +515,33 @@ paths:
       summary: Log out the current session
       tags:
       - auth
+  /citizen-id/status:
+    get:
+      parameters:
+      - description: 13-digit Thai citizen ID
+        in: query
+        name: citizenId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "422":
+          description: Unprocessable Entity
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - SessionCookie: []
+      summary: Check whether a citizen ID already has an application, and its status
+      tags:
+      - applications
   /me:
     get:
       produces:
