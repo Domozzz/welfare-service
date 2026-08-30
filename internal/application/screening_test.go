@@ -64,6 +64,31 @@ func TestScreen_LandLimitDependsOnFarmerStatus(t *testing.T) {
 	}
 }
 
+func TestScreen_LeapYearBirthdateExactAnniversaryPasses(t *testing.T) {
+	// Regression for leap-year off-by-one: birth year 2008 is a leap year, so
+	// YearDay(2008-03-01)=61 while YearDay(2026-03-01)=60 in the non-leap
+	// cutoff year, even though this is the exact 18th-birthday anniversary.
+	// The old YearDay() comparison wrongly decremented age to 17 (FAIL);
+	// the fixed month/day comparison correctly computes age 18 (PASS).
+	f := validForm()
+	f.BirthDate = "2008-03-01"
+	cutoff := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+	result, failed := Screen(f, cutoff)
+	if result != "PASS" || contains(failed, "MIN_AGE") {
+		t.Fatalf("result=%s failed=%v, want PASS without MIN_AGE (age should be exactly 18)", result, failed)
+	}
+}
+
+func TestScreen_FailsWhenBirthdayNotYetReachedInCutoffYear(t *testing.T) {
+	f := validForm()
+	f.BirthDate = "2008-12-31"
+	cutoff := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC) // birthday not yet reached -> still 17
+	result, failed := Screen(f, cutoff)
+	if result != "FAIL" || !contains(failed, "MIN_AGE") {
+		t.Fatalf("result=%s failed=%v, want FAIL with MIN_AGE (age should be 17)", result, failed)
+	}
+}
+
 func contains(list []string, item string) bool {
 	for _, i := range list {
 		if i == item {

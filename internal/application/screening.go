@@ -41,7 +41,7 @@ func Screen(f ApplicationForm, cutoff time.Time) (string, []string) {
 	}
 	if bd, err := time.Parse("2006-01-02", f.BirthDate); err == nil {
 		age := cutoff.Year() - bd.Year()
-		if cutoff.YearDay() < bd.YearDay() {
+		if cutoff.Month() < bd.Month() || (cutoff.Month() == bd.Month() && cutoff.Day() < bd.Day()) {
 			age--
 		}
 		if age < minAgeYears {
