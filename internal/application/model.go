@@ -25,7 +25,7 @@ var GovernmentCompensationStatuses = []string{
 	"GOVERNMENT_OFFICER", "GOVERNMENT_EMPLOYEE", "PENSIONER", "POLITICAL_OFFICER", "MP_OR_SENATOR",
 }
 
-var VehicleDeclarations = []string{"NO_VEHICLE", "ALLOWED_VEHICLE_ONLY", "DISALLOWED_OR_OVER_LIMIT"}
+var VehicleDeclarations = []string{"NO_VEHICLE", "ALLOWED_VEHICLE_ONLY"}
 
 type ApplicationForm struct {
 	CitizenID     string `json:"citizenId"`

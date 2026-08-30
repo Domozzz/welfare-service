@@ -88,9 +88,6 @@ func Screen(f ApplicationForm, cutoff time.Time) (string, []string) {
 	if decimalOf(f.TotalLandAreaRai) > float64(landLimit) {
 		fail("MAX_TOTAL_LAND")
 	}
-	if f.VehicleDeclaration == "DISALLOWED_OR_OVER_LIMIT" {
-		fail("VEHICLE_NOT_ALLOWED")
-	}
 
 	if len(failed) == 0 {
 		return "PASS", failed

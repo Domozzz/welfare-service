@@ -41,6 +41,10 @@ func Validate(f ApplicationForm) []FieldError {
 		add("isThaiCitizen", "ต้องมีสัญชาติไทย")
 	}
 
+	if len(f.DisqualifyingStatuses) == 0 {
+		add("disqualifyingStatuses", "กรุณาเลือกสถานะอย่างน้อยหนึ่งรายการ (หรือเลือก 'ไม่มี')")
+	}
+
 	hasNone := false
 	hasOther := false
 	needsCompensation := false

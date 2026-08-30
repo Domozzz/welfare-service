@@ -55,6 +55,15 @@ func TestValidate_BadCitizenIDChecksum(t *testing.T) {
 	}
 }
 
+func TestValidate_DisqualifyingStatusesRequired(t *testing.T) {
+	f := validForm()
+	f.DisqualifyingStatuses = []string{}
+	errs := Validate(f)
+	if !hasFieldError(errs, "disqualifyingStatuses") {
+		t.Fatalf("expected disqualifyingStatuses error, got %+v", errs)
+	}
+}
+
 func TestValidate_NoneMutuallyExclusive(t *testing.T) {
 	f := validForm()
 	f.DisqualifyingStatuses = []string{"NONE", "STUDENT"}
