@@ -146,11 +146,11 @@ func TestGetMyApplication_DoesNotReturnFullCitizenID(t *testing.T) {
 	}
 }
 
-func TestCheckCitizenIDStatus_RejectsBadChecksum(t *testing.T) {
+func TestCheckCitizenIDStatus_RejectsBadFormat(t *testing.T) {
 	r, fakeMail, _ := newTestRouter(t)
 	cookie := loginAsNewUser(t, r, fakeMail, "cid-status-bad@example.com")
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/citizen-id/status?citizenId=1101700207367", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/citizen-id/status?citizenId=12345", nil)
 	req.AddCookie(cookie)
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
@@ -163,8 +163,8 @@ func TestCheckCitizenIDStatus_ExistsFalseWhenUnused(t *testing.T) {
 	r, fakeMail, _ := newTestRouter(t)
 	cookie := loginAsNewUser(t, r, fakeMail, "cid-status-unused@example.com")
 
-	// A distinct valid-checksum ID from validFormJSON()'s "1101700207366", so
-	// this doesn't collide with the other tests that create an application.
+	// A distinct 13-digit ID from validFormJSON()'s "1101700207366", so this
+	// doesn't collide with the other tests that create an application.
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/citizen-id/status?citizenId=1101700207501", nil)
 	req.AddCookie(cookie)
 	w := httptest.NewRecorder()

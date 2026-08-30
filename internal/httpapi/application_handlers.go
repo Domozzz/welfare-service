@@ -29,7 +29,7 @@ var registrationCutoff = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 func (d Deps) handleCheckCitizenIDStatus(c *gin.Context) {
 	raw := c.Query("citizenId")
 	normalizedID := citizenid.Normalize(raw)
-	if !citizenid.ValidateChecksum(normalizedID) {
+	if !citizenid.ValidateFormat(normalizedID) {
 		c.JSON(422, gin.H{"error": "VALIDATION_ERROR", "field": "citizenId", "message": "เลขประจำตัวประชาชนไม่ถูกต้อง"})
 		return
 	}

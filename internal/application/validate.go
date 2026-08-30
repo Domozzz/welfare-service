@@ -13,7 +13,7 @@ func Validate(f ApplicationForm) []FieldError {
 	add := func(field, msg string) { errs = append(errs, FieldError{Field: field, Message: msg}) }
 
 	normalizedID := citizenid.Normalize(f.CitizenID)
-	if !citizenid.ValidateChecksum(normalizedID) {
+	if !citizenid.ValidateFormat(normalizedID) {
 		add("citizenId", "เลขประจำตัวประชาชนไม่ถูกต้อง")
 	}
 	if !validation.OneOf(f.Title, Titles) {

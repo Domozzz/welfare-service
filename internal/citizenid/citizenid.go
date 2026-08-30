@@ -27,22 +27,20 @@ func Normalize(raw string) string {
 	return b.String()
 }
 
-// ValidateChecksum requires exactly 13 digits and a valid Thai citizen-ID checksum.
-func ValidateChecksum(digits string) bool {
+// ValidateFormat requires exactly 13 digits. It deliberately does not verify
+// the Thai citizen-ID check digit: admins cross-check the number against the
+// uploaded ID card document during review, so a checksum gate here would
+// only add friction without adding real fraud protection.
+func ValidateFormat(digits string) bool {
 	if len(digits) != 13 {
 		return false
 	}
-	sum := 0
-	for i := 0; i < 12; i++ {
-		d := int(digits[i] - '0')
-		if d < 0 || d > 9 {
+	for i := 0; i < len(digits); i++ {
+		if digits[i] < '0' || digits[i] > '9' {
 			return false
 		}
-		sum += d * (13 - i)
 	}
-	checkDigit := (11 - (sum % 11)) % 10
-	last := int(digits[12] - '0')
-	return checkDigit == last
+	return true
 }
 
 func Hash(digits, pepper string) string {

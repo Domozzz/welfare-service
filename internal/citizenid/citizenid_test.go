@@ -10,18 +10,19 @@ func TestNormalize(t *testing.T) {
 	}
 }
 
-func TestValidateChecksum(t *testing.T) {
+func TestValidateFormat(t *testing.T) {
 	cases := []struct {
 		id   string
 		want bool
 	}{
-		{"1101700207366", true}, // valid Thai citizen ID checksum example
-		{"1101700207367", false},
-		{"12345", false},
+		{"1101700207366", true},
+		{"1101700207367", true},  // 13 digits is enough; the check digit is intentionally not verified
+		{"12345", false},         // wrong length
+		{"110170020736a", false}, // non-numeric
 	}
 	for _, c := range cases {
-		if got := ValidateChecksum(c.id); got != c.want {
-			t.Errorf("ValidateChecksum(%q) = %v, want %v", c.id, got, c.want)
+		if got := ValidateFormat(c.id); got != c.want {
+			t.Errorf("ValidateFormat(%q) = %v, want %v", c.id, got, c.want)
 		}
 	}
 }

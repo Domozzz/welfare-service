@@ -46,9 +46,9 @@ func TestValidate_ValidFormHasNoErrors(t *testing.T) {
 	}
 }
 
-func TestValidate_BadCitizenIDChecksum(t *testing.T) {
+func TestValidate_BadCitizenIDFormat(t *testing.T) {
 	f := validForm()
-	f.CitizenID = "1101700207367"
+	f.CitizenID = "12345"
 	errs := Validate(f)
 	if !hasFieldError(errs, "citizenId") {
 		t.Fatalf("expected citizenId error, got %+v", errs)
